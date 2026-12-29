@@ -75,7 +75,7 @@ def test_case_folder(pile, tmp_path):
     case = run(pile, folder, clerk, words="brandt, total due")
     assert tree(folder) == sorted([
         ".localocr.json", "Index.csv", "Index.html", "Documents/Could not be read/broken.pdf",
-        "Documents/Duplicates/IMG_2 copy.jpg", "Documents/Letter or notice/2024-06-03 Notice about rent.png",
+        "Documents/Duplicates/IMG_2 copy.jpg", "Documents/Invoice or receipt/2024-06-03 Notice about rent.png",
         "Documents/Letter or notice/2024-08-15 Notice about rent.png", "Highlighted/2024-06-03 Notice about rent.pdf",
         "Highlighted/2024-08-15 Notice about rent.pdf", "Text/2024-06-03 Notice about rent.txt",
         "Text/2024-08-15 Notice about rent.txt", "Text/IMG_2 copy.txt"])
@@ -102,6 +102,13 @@ def test_case_folder(pile, tmp_path):
     assert len(again.asked) == 2 and "I paid the rent" in again.asked[0]
     assert note.read_text() == "my own notes" and "Text/2024-08-15 Notice about rent (2).txt" in tree(folder)
     assert "Documents/Text message or chat/Message about payment.png" in tree(folder)
+
+    # Without a document: nothing of it is left, not even in the notes for next time.
+    os.remove(pile / "IMG_10.png")
+    last = Clerk()
+    run(pile, folder, last)
+    assert len(last.asked) == 1 and "INVOICE" not in (folder / ".localocr.json").read_text(encoding="utf-8")
+    assert not any("2024-06-03" in f for f in tree(folder))
 
 
 def test_pictures_as_pages_and_not_reading_itself(pile, tmp_path):
@@ -140,8 +147,9 @@ def test_sentences():
 
 
 def test_dates():
-    assert [d for _p, d in casefile.dates("On March 4, 2024, 5th of May 2023, 2022-01-31, 6/7/24 and 31.12.2023; not 13/45/2024")] == [
-        "2024-03-04", "2023-05-05", "2022-01-31", "2024-06-07", "2023-12-31"]
+    assert [d for _p, d in casefile.dates("On March 4, 2024, 5th of May 2023, 2022-01-31, 6/7/24, 31.12.2023 and Jun 19,2024; "
+                                             "not 13/45/2024 or June 2024")] == [
+        "2024-03-04", "2023-05-05", "2022-01-31", "2024-06-07", "2023-12-31", "2024-06-19"]
 
 
 @pytest.mark.parametrize("claim, missing", [
@@ -166,6 +174,17 @@ def test_long_documents_are_studied_in_parts_and_shortened():
     assert all(any(s in a for a in parts) for p in pages for s in p.split("\n"))  # nothing skipped
     assert len(doc.summary) <= casefile.POINTS and len(doc.findings) == len(parts)
     assert len({f.page for f in doc.findings}) > 3
+
+
+@pytest.mark.parametrize("text, kind", [
+    ("COMMERCIAL LEASE AGREEMENT\nThis Lease is made on", "Contract or lease"),
+    ("From: A <a@x>\nTo: B <b@x>\nDate: Mon\nSubject: Report on the lease\n\nHello", "Email"),
+    ("IN THE SUPERIOR COURT\nCase No. 5\nA INC., Plaintiff, v. B LLC, Defendant.\nCOMPLAINT", "Court document"),
+    ("INVOICE No. 7731\nTidewater", "Invoice or receipt"), ("Property Inspection Report\nBy", "Report"),
+    ("NOTICE OF DEFAULT\nAugust 15", "Letter or notice"), ("March 3, 2024\n\nDear Mr. Hale,\nThe lease", "Letter or notice"),
+    ("We signed the lease agreement yesterday and it went well.\nThe report is due.", ""), ("Sunset Pizza\nMenu", "")])
+def test_type_the_document_states(text, kind):
+    assert casefile.says_it_is(text) == kind
 
 
 def test_words():

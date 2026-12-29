@@ -7,6 +7,10 @@ computer** by default, offline and free, and can use your **Claude or ChatGPT su
 Windows and macOS. A sibling of [LocalFlow](https://github.com/npezarro/localflow), with the same
 idea for pictures instead of speech.
 
+Its **[Paralegal](#paralegal)** takes a whole pile of images and PDFs and turns it into an organized case
+folder: sorted, named, summarized, highlighted and put in order of time, without sending anything
+anywhere.
+
 Press **Alt+Shift+S** anywhere (Option+Shift+S on a Mac), drag a box, and the text is on your
 clipboard.
 
@@ -84,6 +88,34 @@ Tested on a computer without a graphics card, it read plain text correctly but l
 the sample receipt (the built-in model got it right), and a page took up to two minutes. Raise *Time
 limit* in Settings if pages fall back to this computer, and check tables against the original.
 
+## Paralegal
+
+For a pile of documents you can't hand to an online service. Drop images, PDFs or folders on the
+*Paralegal* tab and press *Start*. You get a new folder with:
+
+- **Index.html**: an overview, a summary of each document with page references, the passages that
+  matter, a chronology of every dated sentence, and links to everything. It prints well.
+- **Documents**: copies of the originals, sorted by type and named by date and subject, for example
+  `Invoice or receipt/2024-06-10 Plumbing repair invoice.jpg`. Duplicates are set aside.
+- **Highlighted**: each document as a PDF with the important passages marked, and in blue any names or
+  terms you asked for.
+- **Text**: a transcript of each document. **Index.csv**: the list for a spreadsheet.
+
+The originals are only read, never moved or changed. If more documents arrive later, add them and press
+*Start* again: only the new ones are studied. Screenshots of one long document can be treated as its pages.
+
+It needs a language model that runs on your computer. Pick one in the tab and press *Download*, once:
+
+@TABLE@
+
+Your own server works too (Ollama, LM Studio), as long as it runs on the same computer. On an Intel Mac
+that is the only way.
+
+**Check what it writes.** This is a small model, not a lawyer, and it can miss things or get them wrong.
+What can be made certain is: marked passages, quotes and the chronology are the documents' own words as
+read, never written by the model, and a number or name in a summary that isn't in the document is
+flagged. Misread print stays misread, so for anything that counts, look at the original.
+
 ## Install
 
 Download from [Releases](https://github.com/npezarro/localocr/releases/latest):
@@ -118,6 +150,8 @@ localocr-cli page.png --format json                     lines with positions and
 localocr-cli --clipboard --copy                         clipboard picture in, text out
 localocr-cli --list-models                              the models for this computer
 localocr-cli --get-model english                        download one (then: --model english)
+localocr-cli --get-language-model                       download what the Paralegal needs
+localocr-cli pile/ --paralegal "Smith case" --mark "Smith, deposit"
 ```
 
 `--engine` takes `local`, `claude`, `codex`, `anthropic`, `openai`, `gemini`, `mistral` or `custom`.
@@ -128,8 +162,11 @@ API keys come from the app's settings or the usual variables (`ANTHROPIC_API_KEY
 ## Privacy
 
 - With *This computer*, images are never sent anywhere. The self-test that every build has to pass
-  reads its samples with the network cut off. The app connects only to download a model from GitHub or
-  a web address when you ask for it, or to an online engine you chose.
+  reads its samples with the network cut off. The app connects only to download a model or a web
+  address when you ask for it, or to an online engine you chose.
+- The Paralegal always works on this computer, even if an online engine is chosen for reading. Its
+  language model runs as a separate program that accepts connections only from this computer, with a
+  password made up for each run, and it ends with the app.
 - There is no account and no telemetry. It looks for updates only when you press *Check for updates*,
   unless you switch on the daily check in Settings.
 - History keeps the recognised **text** (last 500 results) in a plain file on your computer, never

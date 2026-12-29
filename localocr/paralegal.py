@@ -80,7 +80,7 @@ class Case:
         self.title, self.folder, self.items, self.words = title, folder, items, words
         self.on_event, self.cancel = on_event, cancel or threading.Event()
         self.cfg = dict(cfg, engine="local", format="text", join_lines=True, fallback_local=False)
-        self.overview, self.state = [], self._load()
+        self.overview, self.state, self.used = [], self._load(), set()
         self.model = ""
 
     # ------------------------------------------------------------------ what is already known
@@ -165,6 +165,7 @@ class Case:
             return
         known = self.state["documents"]
         key = "%s %s" % (hashlib.sha256("\f".join(item.doc.pages).encode()).hexdigest(), model.name)
+        self.used.add(key)
         if key in known:
             item.doc = casefile.from_dict(known[key], item.name)
         else:
@@ -197,12 +198,15 @@ class Case:
             if not doc.duplicate_of:
                 self._highlight(item)
         self.index = self._path("Index.html")
-        report.write(self, self.index, self._path("Index.csv"), __version__)
+        self.table = self._path("Index.csv")
+        report.write(self, self.index, self.table, __version__)
         for item in self.items:
             for path in item.files.get("Documents", []) + [item.files.get("Text"), item.files.get("Highlighted")]:
                 self._made(path)
         self._made(self.index)
-        self._made(os.path.splitext(self.index)[0] + ".csv")
+        self._made(self.table)
+        # A document taken out of the case doesn't leave its text behind.
+        self.state["documents"] = {k: v for k, v in self.state["documents"].items() if k in self.used}
         self._save()
 
     def _made(self, path):

@@ -33,4 +33,8 @@ Downloaded on request (not bundled): other PP-OCRv5 and PP-OCRv6 models by Paddl
 ONNX by RapidAI (Apache-2.0). They are attached unchanged, with the license, to this project's
 `models-1` release.
 
+For the Paralegal, also downloaded on request and unchanged: llama.cpp (MIT) from its GitHub releases, and
+from Hugging Face the language model you pick: Granite 4.2 by IBM (Apache-2.0) or Qwen3.5 by Alibaba
+(Apache-2.0, converted by Unsloth).
+
 The files in `samples/` are made up and drawn by `scripts/make_assets.py`.

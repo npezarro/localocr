@@ -323,7 +323,9 @@ class ParalegalTab:
                 "studied": 250 + 700 * (n + 1) / total, "overview": 950, "writing": 985}[what]
         self.bar.configure(value=done)
         if what in ("reading", "page"):
-            self._status(row, "reading" + (", page %d of %d" % (part, parts) if parts > 1 else ""))
+            pages = "%d page%s" % (parts, "s" * (parts != 1))
+            self._status(row, "reading" if what == "reading" else "read, " + pages if part == parts else
+                         "reading, %d of %s" % (part, pages))
             self.say("Reading %d of %d" % (n + 1, total))
         elif what in ("studying", "part"):
             if not item.doc.error and not item.doc.duplicate_of:

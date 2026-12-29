@@ -15,6 +15,11 @@ structure and conventions, not code.
   and online engines; `tests/test_joining.py` lists the layouts it must get right.
 - `localocr/update.py`: in-app updates from GitHub releases; CI updates the packaged apps for real
   against `scripts/fake_release.py`.
+- Paralegal: `paralegal.py` (pile -> case folder), `casefile.py` (sentences, dates, what the model is
+  asked and how its answers are checked), `highlight.py` (text position -> place on the page, marked PDF),
+  `report.py` (Index.html/csv), `llm.py` (llama.cpp server and models), `paralegal_ui.py` (the tab).
+  `fetch.py` is the shared download. Compare the language models on a made-up case with
+  `gh workflow run "language models"`; the case comes from `scripts/sample_case.py`.
 - `localocr/engines/`: `local.py` (PP-OCR models through RapidOCR), `system.py` (Apple Vision / Windows
   OCR), `subscription.py` (claude / codex CLIs), `api.py`, `bands.py` (cuts very tall images),
   `prompts.py`.
@@ -34,7 +39,12 @@ structure and conventions, not code.
 ## Rules
 - Local means local: nothing in the local path may open a connection. `tests/test_local.py` and the
   self-test block sockets to prove it. Keep `onnxruntime.disable_telemetry_events()`.
-- Only the Models window and `--get-model` download models. Never replace a file on the `models-1`
+- The language model answers with sentence numbers, never with quotations, so marks and quotes can't be
+  invented. Keep it that way, and keep `casefile.not_in` over everything it words itself.
+- The Paralegal never uses an online engine and never touches the originals. In a case folder it replaces
+  only files it made that haven't changed since.
+- To move to a newer llama.cpp or model, change build, sizes and hashes together in `llm.py`.
+- Only the Models window, the Paralegal tab, `--get-model` and `--get-language-model` download models. Never replace a file on the `models-1`
   release: released apps check its hash.
 - Subscriptions must not bill an API key: `subscription.KEY_VARS` are removed from the CLI's
   environment.
