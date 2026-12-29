@@ -55,6 +55,7 @@ class SetupDialog:
         win = self.win = tk.Toplevel(app.root)
         win.title("Choose what reads your images")
         win.transient(app.root)
+        win.geometry("+%d+%d" % (app.root.winfo_rootx() + px(60), max(0, app.root.winfo_rooty())))
         win.resizable(False, False)
         background = ttk.Style(win).lookup("TFrame", "background") or win.cget("background")
         body = ttk.Frame(win, padding=px(16))

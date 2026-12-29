@@ -19,14 +19,17 @@ def sample(name):
 
 
 class _Offline:
-    """Any attempt to open a connection inside this block fails, and is counted."""
+    """Any attempt to connect to another computer inside this block fails, and is counted.
+    (Python's event loop, used for Windows OCR, opens a pair of loopback sockets for itself.)"""
 
     def __enter__(self):
         import socket
 
         self.attempts, self._socket, self._connect = [], socket.socket, socket.socket.connect
 
-        def refuse(_sock, address):
+        def refuse(sock, address):
+            if isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1"):
+                return self._connect(sock, address)
             self.attempts.append(str(address))
             raise OSError("network blocked by the self-test")
 

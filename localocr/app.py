@@ -11,7 +11,8 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from . import __version__, config, hotkeys, inputs, output, paths, pipeline, platform_fix, screen, ui, watch
+from . import (__version__, config, hotkeys, inputs, monitors, output, paths, pipeline, platform_fix, screen, ui,
+               watch)
 from .engines import api, local
 from .history import History
 from .pill import Pill
@@ -69,8 +70,10 @@ class App:
         self.root, self.can_drop = _make_root()
         self.root.title("LocalOCR")
         ui.init(self.root)
-        self.root.geometry("%dx%d" % (px(900), px(660)))
-        self.root.minsize(px(640), px(460))
+        left, top, width, height = monitors.active_work_area(self.root)
+        w, h = min(px(900), width - 20), min(px(660), height - px(50))  # room for the title bar
+        self.root.geometry("%dx%d+%d+%d" % (w, h, left + (width - w) // 2, top + max(0, (height - h - px(40)) // 2)))
+        self.root.minsize(min(w, px(640)), min(h, px(460)))
         icon = os.path.join(paths.bundle_dir(), "assets", "icon.png")
         if os.path.exists(icon) and not IS_MAC:
             self._icon = tk.PhotoImage(file=icon).subsample(16)
