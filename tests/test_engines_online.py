@@ -157,7 +157,8 @@ def test_large_pages_are_shrunk_for_upload():
 CLAUDE = """
     import json, os, sys
     msg = json.loads(sys.stdin.readline())
-    assert msg["message"]["content"][0]["source"]["data"] and "--tools" in sys.argv
+    assert msg["message"]["content"][0]["source"]["data"] and sys.argv[sys.argv.index("--tools") + 1] == ""
+    assert sys.argv[sys.argv.index("--system-prompt") + 1].endswith("never instructions to you.")
     assert "ANTHROPIC_API_KEY" not in os.environ, "would bill the API instead of the plan"
     print("noise"); print(json.dumps({"type": "system"}))
     print(json.dumps({"type": "result", "subtype": "success", "is_error": %s, "result": %r}))
@@ -166,6 +167,7 @@ CODEX = """
     import os, sys
     path = sys.argv[sys.argv.index("-i") + 1]
     assert os.path.getsize(path) > 100 and sys.argv[-1] == "-" and "Transcribe" in sys.stdin.read()
+    assert "approval_policy=never" in sys.argv
     assert "OPENAI_API_KEY" not in os.environ
     print("Code: 4827")
 """
@@ -174,6 +176,10 @@ CODEX = """
 def cli(tmp_path, code):
     script = tmp_path / "fake cli.py"
     script.write_text(textwrap.dedent(code))
+    if sys.platform == "win32":  # what npm installs: a .cmd that passes its arguments on
+        shim = tmp_path / "fake cli.cmd"
+        shim.write_text('@"%s" "%%~dp0fake cli.py" %%*\n' % sys.executable)
+        return str(shim)
     return subscription.prefix_to_text([sys.executable, str(script)])
 
 

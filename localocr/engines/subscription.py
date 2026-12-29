@@ -178,8 +178,9 @@ def claude_args(model):
 def codex_args(image_path, model):
     # -i takes several files, so another option has to follow it. "-" = prompt on stdin.
     args = ["exec", "-i", image_path, "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
-            "-s", "read-only", "-c", 'approval_policy="never"', "-c", "features.shell_tool=false",
-            "-c", 'model_reasoning_effort="low"']
+            # No quotes around the values: on Windows these can pass through a .cmd file.
+            "-s", "read-only", "-c", "approval_policy=never", "-c", "features.shell_tool=false",
+            "-c", "model_reasoning_effort=low"]
     return args + (["-m", model] if model else []) + ["-"]
 
 
