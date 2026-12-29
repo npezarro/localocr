@@ -1,0 +1,35 @@
+# Reads the samples through a real Ollama server with its default OCR model, using LocalOCR's
+# default settings for "Your own server". Started by hand: gh workflow run ollama
+name: ollama
+on:
+  workflow_dispatch:
+
+jobs:
+  ollama:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Start Ollama and fetch the model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          for _ in $(seq 30); do curl -sf http://localhost:11434/api/version && break; sleep 1; done
+          ollama pull glm-ocr 2>&1 | tail -1
+      - name: Read the samples
+        run: |
+          fail=0
+          check() {  # file, format, text that must be in the answer
+            start=$(date +%s)
+            out=$(python run_localocr.py "samples/$1" --engine custom --no-fallback --format "$2" 2>&1) || fail=1
+            echo "== $1 as $2: $(( $(date +%s) - start )) s"; echo "$out"
+            grep -qF "$3" <<<"$out" || { echo "MISSING: $3"; fail=1; }
+          }
+          check check.png text 4827
+          check receipt.jpg text "Flat white"
+          check receipt.jpg markdown "Flat white"
+          exit $fail
