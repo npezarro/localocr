@@ -54,6 +54,20 @@ def test_paragraphs_and_joining():
                                            "notice.\n\nA second paragraph starts.")
 
 
+def test_joining_measures_each_paragraph_by_itself():
+    rows = [("A headline wider than the column below", 20, 60, 40), ("The harbour committee met on", 20, 160, 20),
+            ("Tuesday to review the storm", 20, 188, 20), ("damage and closed the pier.", 20, 216, 20),
+            ("Short end.", 20, 244, 20), ("Another sentence starts here", 20, 272, 20)]
+    text = layout.to_text([line(t, x, y, h) for t, x, y, h in rows], True)
+    assert text == ("A headline wider than the column below\n\nThe harbour committee met on Tuesday to review the storm "
+                    "damage and closed the pier. Short end.\nAnother sentence starts here")
+
+
+def test_short_lines_are_not_joined():
+    lines = [line(t, 20, 20 + n * 28) for n, t in enumerate(("Dana Example", "12 High Street", "Springfield"))]
+    assert layout.to_text(lines, True) == "Dana Example\n12 High Street\nSpringfield"
+
+
 def test_joining_chinese_adds_no_spaces():
     lines = [line(t, 20, 20 + n * 28, w=300) for n, t in enumerate(("今天天气很好我们一起去公园", "散步吧然后再去吃一顿晚饭"))]
     assert layout.to_text(lines, True) == "今天天气很好我们一起去公园散步吧然后再去吃一顿晚饭"

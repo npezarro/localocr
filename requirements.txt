@@ -14,7 +14,7 @@ pynput==1.8.2
 anthropic==2.25.0
 certifi
 pystray==0.19.5; sys_platform == "win32"
-winrt-runtime==4!10.0.28000.3231; sys_platform == "win32"
+winrt-runtime==4.2.1; sys_platform == "win32"
 winrt-Windows.Media.Ocr==4!10.0.28000.3231; sys_platform == "win32"
 winrt-Windows.Graphics.Imaging==4!10.0.28000.3231; sys_platform == "win32"
 winrt-Windows.Storage.Streams==4!10.0.28000.3231; sys_platform == "win32"

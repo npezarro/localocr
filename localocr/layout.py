@@ -206,6 +206,23 @@ def _starts_item(text):
                                          and not head[:-1].isalpha()) or (len(head) == 2 and head[1] == ")")
 
 
+def _wraps(rs, breaks):
+    """For each row but the last: was it cut only because the next word didn't fit?"""
+    out, start = [], 0
+    for end in [n + 1 for n, b in enumerate(breaks) if b] + [len(rs)]:
+        paragraph = rs[start:end]
+        right = max(i.x1 for r in paragraph for i in r)
+        prose = statistics.median(sum(_width(i.text) for i in r) for r in paragraph) >= 18
+        for row, following in zip(paragraph, paragraph[1:]):
+            item = following[0]
+            word = item.text[:1] if _is_cjk(item.text[0]) else item.text.split()[0]
+            needed = (item.x1 - item.x0) * (_width(word) + 1) / _width(item.text)
+            out.append(prose and max(i.x1 for i in row) + needed > right)
+        out.append(False)  # the paragraph break itself
+        start = end
+    return out[:-1]
+
+
 def _block_text(items, join_lines):
     rs = rows(items)
     if not rs:
@@ -216,19 +233,16 @@ def _block_text(items, join_lines):
     gaps = [tops[n + 1] - bottoms[n] for n in range(len(rs) - 1)]
     h = statistics.median(heights)
     typical = statistics.median(gaps) if gaps else 0.0
-    right = max(i.x1 for i in items)
-    left = min(i.x0 for i in items)
+    breaks = [gap > max(typical + 0.6 * h, 0.9 * h) for gap in gaps]
     table = _table_texts(rs)
+    wraps = _wraps(rs, breaks) if join_lines else [False] * len(gaps)
     out = table.get(0) or _row_text(rs[0])
     for n, row in enumerate(rs[1:]):
         text = table.get(n + 1) or _row_text(row)
-        paragraph = gaps[n] > max(typical + 0.6 * h, 0.9 * h)
-        if paragraph:
+        if breaks[n]:
             out += "\n\n" + text
             continue
-        prev_end = max(i.x1 for i in rs[n])
-        wrapped = (join_lines and "\t" not in text and "\t" not in out.rsplit("\n", 1)[-1]
-                   and prev_end > right - 0.18 * (right - left)
+        wrapped = (wraps[n] and "\t" not in text and "\t" not in out.rsplit("\n", 1)[-1]
                    and abs(heights[n + 1] - heights[n]) < 0.35 * h and not _starts_item(text))
         if not wrapped:
             out += "\n" + text

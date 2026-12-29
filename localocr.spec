@@ -20,6 +20,7 @@ binaries = collect_dynamic_libs("onnxruntime") + collect_dynamic_libs("pypdfium2
 hidden = collect_submodules("rapidocr.inference_engine.onnxruntime") + ["pi_heif", "tkinterdnd2"]
 if IS_WIN:
     hidden += ["pynput.keyboard._win32", "pynput.mouse._win32", "pystray._win32"] + collect_submodules("winrt")
+    datas += collect_data_files("winrt")  # its modules are described by _table.pywinrt files
 elif IS_MAC:
     hidden += ["pynput.keyboard._darwin", "pynput.mouse._darwin", "AppKit", "Quartz", "Vision",
                "ApplicationServices"]

@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".webp", ".bmp", ".dib", ".gif", ".tif", ".tiff",
               ".heic", ".heif", ".avif", ".ico", ".ppm", ".pgm", ".pbm", ".jp2"}
@@ -195,8 +195,10 @@ def _open_image(source, data):
         return Image.open(io.BytesIO(data) if data is not None else source.path)
     except Image.DecompressionBombError:
         raise InputError("this image is too large to read safely")
+    except UnidentifiedImageError:
+        raise InputError("not an image LocalOCR can open, or the file is damaged")
     except (OSError, SyntaxError, ValueError) as exc:
-        raise InputError("not an image LocalOCR can open (%s)" % str(exc)[:120])
+        raise InputError("can't open this image (%s)" % str(exc)[:120])
 
 
 def _frames(img):
@@ -336,6 +338,8 @@ def from_clipboard():
 
     try:
         grabbed = ImageGrab.grabclipboard()
+    except UnidentifiedImageError:  # Linux: something else is on it
+        grabbed = None
     except (OSError, NotImplementedError) as exc:
         raise InputError("couldn't read the clipboard (%s)" % str(exc)[:120])
     if isinstance(grabbed, Image.Image):

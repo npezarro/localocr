@@ -22,6 +22,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,40 +34,42 @@ jobs:
       - run: python -m pytest -q --durations=5
         env:
           DISPLAY: ""
+      - name: Which platforms to build
+        id: plan
+        env:
+          WANT: ${{ inputs.platform || 'all' }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          every = [{"name": "windows", "os": "windows-latest", "artifact": "LocalOCR-windows-x64"},
+                   {"name": "macos-arm64", "os": "macos-15", "artifact": "LocalOCR-macos-arm64"},
+                   {"name": "macos-intel", "os": "macos-15-intel", "artifact": "LocalOCR-macos-intel"}]
+          want = os.environ["WANT"]
+          print("matrix=" + json.dumps({"include": [m for m in every if want in ("all", m["name"])]}))
+          PY
 
   build:
     needs: test
     if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {name: windows, os: windows-latest, artifact: LocalOCR-windows-x64}
-          - {name: macos-arm64, os: macos-15, artifact: LocalOCR-macos-arm64}
-          - {name: macos-intel, os: macos-15-intel, artifact: LocalOCR-macos-intel}
+      matrix: ${{ fromJSON(needs.test.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
-    env:
-      # Empty when this platform wasn't asked for (matrix values can't be used in the job's "if").
-      GO: ${{ (github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == matrix.name) && 'yes' || '' }}
     steps:
       - uses: actions/checkout@v4
-        if: env.GO
       - uses: actions/setup-python@v5
-        if: env.GO
         with:
           python-version: "3.12"
           cache: pip
       - name: Install
-        if: env.GO
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller==6.22.3 pytest reportlab
       - name: Unit tests
-        if: env.GO
         run: python -m pytest -q --durations=5
       - name: macOS icon
-        if: env.GO && runner.os == 'macOS'
+        if: runner.os == 'macOS'
         run: |
           mkdir -p build/icon.iconset
           for s in 16 32 128 256 512; do
@@ -74,10 +78,8 @@ jobs:
           done
           iconutil -c icns build/icon.iconset -o build/icon.icns
       - name: Build
-        if: env.GO
         run: pyinstaller --noconfirm localocr.spec
       - name: Version
-        if: env.GO
         id: ver
         shell: bash
         run: |
@@ -89,7 +91,7 @@ jobs:
 
       # ---------------- Windows: portable zip + installer ----------------
       - name: Package (Windows)
-        if: env.GO && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force pkg | Out-Null
@@ -105,7 +107,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Move-Item dist/LocalOCR-Setup-x64.exe LocalOCR-Setup-x64.exe
       - name: Test portable zip (Windows)
-        if: env.GO && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force results | Out-Null
@@ -121,7 +123,7 @@ jobs:
           if ($p.ExitCode -ne 0) { exit 1 }
           if (-not (Select-String -Path results/smoke.json -Pattern '"ok": true' -Quiet)) { exit 1 }
       - name: Test command line (Windows)
-        if: env.GO && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $cli = Resolve-Path unzipped/LocalOCR/localocr-cli.exe
@@ -133,7 +135,7 @@ jobs:
           & $cli missing.png; if ($LASTEXITCODE -ne 1) { Write-Error "expected exit code 1, got $LASTEXITCODE"; exit 1 }
           exit 0
       - name: Test opening files with the app (Windows)
-        if: env.GO && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $exe = Resolve-Path unzipped/LocalOCR/LocalOCR.exe
@@ -148,7 +150,7 @@ jobs:
           if ($n -ne 1) { Write-Error "$n copies running"; exit 1 }
           if ($h -notmatch "receipt.jpg" -or $h -notmatch "Flat white") { Write-Error "second launch didn't hand over its file"; exit 1 }
       - name: Test installer (Windows)
-        if: env.GO && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $p = Start-Process -FilePath .\LocalOCR-Setup-x64.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/TASKS=desktopicon" -Wait -PassThru
@@ -168,7 +170,7 @@ jobs:
 
       # ---------------- macOS: portable zip + dmg ----------------
       - name: Package (macOS)
-        if: env.GO && runner.os == 'macOS'
+        if: runner.os == 'macOS'
         run: |
           scripts/macos_sign.sh - dist/LocalOCR.app
           mkdir -p pkg/LocalOCR/data dmgroot
@@ -193,7 +195,7 @@ jobs:
             echo "hdiutil busy, retrying ($attempt)"; sleep $((attempt * 5))
           done
       - name: Test portable zip (macOS)
-        if: env.GO && runner.os == 'macOS'
+        if: runner.os == 'macOS'
         timeout-minutes: 8
         run: |
           mkdir -p results
@@ -206,7 +208,7 @@ jobs:
           "$app" samples/check.png | grep 4827
           "$app" missing.png && exit 1 || test $? = 1
       - name: Test opening files with the app (macOS)
-        if: env.GO && runner.os == 'macOS'
+        if: runner.os == 'macOS'
         timeout-minutes: 3
         run: |
           app="$PWD/unzipped/LocalOCR/LocalOCR.app"
@@ -216,7 +218,7 @@ jobs:
           cat unzipped/LocalOCR/data/history.jsonl
           grep -q "Flat white" unzipped/LocalOCR/data/history.jsonl
       - name: Test dmg (macOS)
-        if: env.GO && runner.os == 'macOS'
+        if: runner.os == 'macOS'
         timeout-minutes: 8
         run: |
           hdiutil attach "${{ matrix.artifact }}.dmg" -nobrowse -mountpoint /tmp/lodmg
@@ -230,7 +232,6 @@ jobs:
       # The system's own reader. Windows Server runners may have no OCR language installed, so this
       # reports instead of failing the build; read results/system.json.
       - name: Test the system engine
-        if: env.GO
         continue-on-error: true
         shell: bash
         timeout-minutes: 5
@@ -238,18 +239,17 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then app=unzipped/LocalOCR/localocr-cli.exe; else app=unzipped/LocalOCR/LocalOCR.app/Contents/MacOS/LocalOCR; fi
           "$app" --selftest --model system --out results/system.json
       - name: App log
-        if: always() && env.GO
+        if: always()
         shell: bash
         run: cat unzipped/LocalOCR/data/localocr.log 2>/dev/null || true
       - uses: actions/upload-artifact@v4
-        if: always() && env.GO
+        if: always()
         with:
           name: results-${{ matrix.name }}
           path: results
           if-no-files-found: ignore
           retention-days: 7
       - uses: actions/upload-artifact@v4
-        if: env.GO
         with:
           name: ${{ matrix.artifact }}
           path: |
