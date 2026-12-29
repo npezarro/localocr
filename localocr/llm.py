@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 CONTEXT = 8192  # tokens for the question, the pages and the answer
 LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never through a proxy
 OWN = "own"  # the choice "my own server"
+_NOT_HERE = "your own server has to run on this computer, for example http://localhost:11434/v1"
 
 BUILD = "b13801"
 _URL = "https://github.com/ggml-org/llama.cpp/releases/download/%s/llama-%s-bin-" % (BUILD, BUILD)
@@ -171,10 +172,35 @@ def remove(key):
         shutil.rmtree(os.path.join(folder(), BUILD), ignore_errors=True)
 
 
+def look(cfg):
+    """Raises LlmError if the chosen language model can't work, before any time goes into reading."""
+    if cfg["paralegal_model"] == OWN:
+        _own_name(cfg)
+    elif not ready(cfg["paralegal_model"]):
+        raise LlmError("%s isn't downloaded" % get(cfg["paralegal_model"]).title)
+
+
+def _own_name(cfg):
+    """The model to ask for on the user's own server: the one typed in, or the only one there."""
+    url, name = cfg["paralegal_server"].rstrip("/"), cfg["paralegal_server_model"]
+    if not is_loopback(url):
+        raise LlmError(_NOT_HERE)
+    try:
+        with LOOPBACK.open(url + "/models", timeout=10) as resp:
+            there = [str(m["id"]) for m in json.load(resp)["data"]]
+    except (urllib.error.HTTPError, ValueError, KeyError, TypeError):  # it's there, but keeps no list
+        there = []
+    except (OSError, http.client.HTTPException) as exc:
+        raise LlmGone("%s doesn't answer (%s). Is it running?" % (url, getattr(exc, "reason", exc))) from exc
+    if not name and len(there) != 1:
+        raise LlmError("type the name of the model to use" + (": " + ", ".join(there[:8]) if there else ""))
+    return name or there[0]
+
+
 def open_llm(cfg):
     """The language model chosen in the settings, ready to ``ask``. Raises LlmError."""
     if cfg["paralegal_model"] == OWN:
-        return Llm(url=cfg["paralegal_server"], name=cfg["paralegal_server_model"])
+        return Llm(url=cfg["paralegal_server"], name=_own_name(cfg))
     model = get(cfg["paralegal_model"])
     if not ready(model.key):
         raise LlmError("%s isn't downloaded" % model.title)
@@ -188,7 +214,7 @@ class Llm:
         self.server, self.model, self.name, self.timeout = server, model, name, timeout
         self.url, self.key, self.process, self.job = url.rstrip("/"), "", None, None
         if server is None and not is_loopback(url):
-            raise LlmError("your own server has to run on this computer, for example http://localhost:11434/v1")
+            raise LlmError(_NOT_HERE)
 
     def __enter__(self):
         if not self.url:

@@ -138,7 +138,10 @@ def _plain(text):
 
 
 _ORDINARY = set("the a an this that these it he she they we i in on at by for from to of and or if when after before "
-                "no not as with its their his her there all any each both".split())
+                "no not as with its their his her there all any each both "
+                # what a party or a paper is called, often with a capital, isn't a name
+                "tenant landlord lessee lessor plaintiff defendant claimant respondent petitioner buyer seller lender "
+                "borrower employer employee party parties court lease agreement contract notice invoice".split())
 
 
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
@@ -202,7 +205,8 @@ SYSTEM = ("You sort and summarize documents for a legal assistant. You are given
 _POINTS = {"type": "array", "minItems": 1, "maxItems": 4, "items": {
     "type": "object", "properties": {"point": {"type": "string", "maxLength": LONG}, "sentence": {"type": "integer"}},
     "required": ["point", "sentence"], "additionalProperties": False}}
-_KEY = {"type": "array", "maxItems": 5, "items": {"type": "integer"}}
+# The model goes from top to bottom: with a low limit it never gets to the clauses at the end.
+_KEY = {"type": "array", "maxItems": 10, "items": {"type": "integer"}}
 
 
 def _schema(first):

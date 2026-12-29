@@ -258,6 +258,7 @@ class ParalegalTab:
                 self.q.put(("say", "Starting the language model\u2026"))
                 self.model = llm.open_llm(case_cfg)
                 return self.model
+            llm.look(case_cfg)
             case = paralegal.Case(title, folder, items, case_cfg, words, event, cancel)
             case.run(open_llm)
             self.done_folder = case.index

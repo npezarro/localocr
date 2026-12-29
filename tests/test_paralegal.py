@@ -182,7 +182,7 @@ def test_dates():
     ("Lena Brandt owes $1,775.50 for July.", []), ("Brandt's rent is 1775.50.", []),
     ("Lena Brandt owes $1,757.50.", ["1,757.50"]), ("The tenant, Lena Grant, owes rent.", ["Grant"]),
     ("Due on August 16, 2024.", ["August 16, 2024"]), ("Due on August 15, 2024.", []),
-    ("Signed on July 15, 2024 for $5.", ["July 15, 2024", "5"]), ("Due in June.", ["June"])])
+    ("Signed on July 15, 2024 for $5.", ["July 15, 2024", "5"]), ("Due in June.", ["June"]), ("Then the Tenant and Mrs Vale paid.", ["Mrs", "Vale"])])
 def test_what_is_not_in_the_document(claim, missing):
     assert casefile.not_in(claim, "Lena Brandt owes $1,775.50 for July. August 15, 2024.") == missing
 
@@ -300,6 +300,41 @@ def test_own_server():
         with pytest.raises(llm.LlmGone, match="doesn't answer"):
             model.ask("s", "u", {"type": "object"})
     assert seen[0]["model"] == "m" and seen[0]["response_format"]["json_schema"]["schema"] == {"type": "object"}
+
+
+def test_own_server_is_checked_before_any_reading():
+    there, cfg = ["one"], dict(config.DEFAULTS, paralegal_model="own", paralegal_server_model="")
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            assert self.path == "/v1/models"
+            body = json.dumps({"data": [{"id": name} for name in there]}).encode()
+            self.send_response(200 if there else 404)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_a):
+            pass
+    server = serve(Handler)
+    cfg["paralegal_server"] = "http://127.0.0.1:%d/v1/" % server.server_port
+    llm.look(cfg)
+    assert llm.open_llm(cfg).name == "one"  # the only one there needs no typing
+    there.append("two")
+    with pytest.raises(llm.LlmError, match="one, two"):
+        llm.look(cfg)
+    there.clear()  # a server that keeps no list
+    with pytest.raises(llm.LlmError, match="type the name"):
+        llm.look(cfg)
+    llm.look(dict(cfg, paralegal_server_model="mine"))
+    server.shutdown()
+    server.server_close()
+    with pytest.raises(llm.LlmGone, match="Is it running"):
+        llm.look(dict(cfg, paralegal_server_model="mine"))
+    with pytest.raises(llm.LlmError, match="on this computer"):
+        llm.look(dict(cfg, paralegal_server="http://192.0.2.1/v1"))
+    with pytest.raises(llm.LlmError, match="isn't downloaded"):
+        llm.look(dict(cfg, paralegal_model="qwen4"))
 
 
 STANDIN = """import http.server, sys

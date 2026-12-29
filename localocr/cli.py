@@ -140,6 +140,7 @@ def organize(args, say):
             say("%s: %s" % (item.name, item.doc.note))
     case = paralegal.Case(os.path.basename(folder), folder, items, cfg, args.mark, event)
     try:
+        llm.look(cfg)
         case.run(lambda: llm.open_llm(cfg))
     except (llm.LlmError, OSError) as exc:
         say(str(exc))
