@@ -49,6 +49,9 @@ On this computer there are three models, in Settings: **Standard** (bundled), **
 download) and **Accurate** (140 MB download, slower), plus the reader built into macOS or Windows.
 
 For Ollama: `ollama pull glm-ocr`, then choose *Your own server*. Nothing else to fill in.
+Tested on a computer without a graphics card, it read plain text correctly but left out one column of
+the sample receipt (the built-in model got it right), and a page took up to two minutes. Raise *Time
+limit* in Settings if pages fall back to this computer, and check tables against the original.
 
 ## Install
 

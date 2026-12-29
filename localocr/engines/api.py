@@ -129,7 +129,7 @@ def _post(url, payload, key, timeout):
             raise ApiError("%s rejected the API key: %s" % (host, str(detail)[:160])) from exc
         raise ApiError("%s answered with error %d: %s" % (host, exc.code, str(detail)[:200])) from exc
     except (TimeoutError, socket.timeout) as exc:
-        raise ApiError("%s did not answer within %d s" % (host, timeout)) from exc
+        raise ApiError("%s did not answer within %d s (Time limit in Settings)" % (host, timeout)) from exc
     except urllib.error.URLError as exc:
         raise ApiError("can't reach %s: %s" % (host, exc.reason)) from exc
     except ValueError as exc:
