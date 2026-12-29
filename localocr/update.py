@@ -7,7 +7,6 @@
 4. Hand over to the installer, or to a small script that waits for LocalOCR to quit, swaps the
    program files and starts it again. If the swap fails, it puts the old ones back.
 The data folder, and anything else you keep next to the app, is left alone."""
-import hashlib
 import json
 import logging
 import os
@@ -22,7 +21,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from . import __version__, paths
+from . import __version__, fetch, paths
 
 log = logging.getLogger(__name__)
 REPO = "https://github.com/npezarro/localocr"
@@ -102,23 +101,16 @@ def download(asset, folder, progress=lambda done, total: None):
     digest = str(asset.get("digest") or "")
     if not digest.startswith("sha256:"):
         raise UpdateError("GitHub gave no checksum for the download")
-    sha, done = hashlib.sha256(), 0
+    done = 0
+
+    def count(n):
+        nonlocal done
+        done += n
+        progress(done, total)
     try:
-        request = urllib.request.Request(asset["browser_download_url"], headers=AGENT)
-        with urllib.request.urlopen(request, timeout=60) as resp, open(path, "wb") as out:
-            while True:
-                block = resp.read(1 << 18)
-                if not block:
-                    break
-                out.write(block)
-                sha.update(block)
-                done += len(block)
-                progress(done, total)
-    except OSError as exc:
-        raise UpdateError("the download stopped (%s)" % getattr(exc, "reason", exc))
-    if digest[7:] != sha.hexdigest():
-        os.remove(path)
-        raise UpdateError("the download is incomplete or changed; nothing was installed")
+        fetch.fetch(asset["browser_download_url"], path, total, digest[7:], count)
+    except fetch.FetchError as exc:
+        raise UpdateError("%s. Nothing was installed" % exc) from exc
     return path
 
 

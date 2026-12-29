@@ -8,8 +8,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__
-
 KEEP = 100_000_000  # an unfinished download bigger than this is kept, to go on later
 TRIES = 4
 
@@ -76,7 +74,7 @@ def fetch(url, target, size, digest, on_bytes=None, cancel=None):
 
 def _rest(url, have):
     """The file from byte ``have`` on, in blocks; None first if the server only sends it whole."""
-    headers = {"User-Agent": "LocalOCR/" + __version__}
+    headers = {"User-Agent": "LocalOCR"}  # no version, no computer details
     if have:
         headers["Range"] = "bytes=%d-" % have
     with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:

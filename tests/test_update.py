@@ -26,6 +26,8 @@ def github(monkeypatch):
             self.send_response(state["status"])
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
+            if self.path == "/f" and state.pop("drop", False):
+                body = body[:len(body) // 2]
             self.wfile.write(body)
 
         def log_message(self, *_args):
@@ -67,11 +69,18 @@ def test_download_is_checked(github, tmp_path):
     seen = []
     path = update.download(asset, str(tmp_path), lambda done, total: seen.append(done / total))
     assert open(path, "rb").read() == FILE and seen[-1] == 1
-    with pytest.raises(update.UpdateError, match="nothing was installed"):
-        update.download(dict(asset, digest="sha256:" + "0" * 64), str(tmp_path))
-    assert not os.path.exists(path)
+    with pytest.raises(update.UpdateError, match="Nothing was installed"):
+        update.download(dict(asset, digest="sha256:" + "0" * 64), str(tmp_path / "new"))
+    assert os.listdir(tmp_path / "new") == []
     with pytest.raises(update.UpdateError, match="no checksum"):
         update.download(dict(asset, digest=None), str(tmp_path))
+
+
+def test_a_dropped_download_is_tried_again(github, tmp_path):
+    github["drop"], seen = True, []
+    path = update.download(github["release"]["assets"][0], str(tmp_path), lambda done, total: seen.append(done / total))
+    assert open(path, "rb").read() == FILE and seen[-1] == 1 and "drop" not in github
+    assert os.listdir(tmp_path) == [os.path.basename(path)] and github["agent"] == "LocalOCR"
 
 
 def test_running_from_source_points_at_the_page(github):
