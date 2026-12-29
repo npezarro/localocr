@@ -18,6 +18,7 @@ from . import (__version__, config, hotkeys, inputs, models, monitors, output, p
 from .engines import api, local
 from .history import History
 from .models_ui import ModelsWindow
+from .paralegal_ui import ParalegalTab
 from .pill import Pill
 from .result import join_pages
 from .settings_ui import SettingsPanel
@@ -140,10 +141,12 @@ class App:
 
         nb = self.nb = ttk.Notebook(root)
         nb.pack(fill="both", expand=True, padx=px(10), pady=(0, px(10)))
-        read, past, self.settings_tab = (ttk.Frame(nb, padding=px(8)) for _ in range(3))
-        for frame, title in ((read, "Read"), (past, "History"), (self.settings_tab, "Settings")):
+        read, self.case_tab, past, self.settings_tab = (ttk.Frame(nb, padding=px(8)) for _ in range(4))
+        for frame, title in ((read, "Read"), (self.case_tab, "Paralegal"), (past, "History"),
+                             (self.settings_tab, "Settings")):
             nb.add(frame, text=title)
         self._build_read(read)
+        self.paralegal = ParalegalTab(self.case_tab, self)
         self._build_history(past)
         self.settings = SettingsPanel(self.settings_tab, self)
         self._tab, self._reverting = str(read), False
@@ -165,7 +168,7 @@ class App:
         self.drop.pack(fill="x", pady=px(8))
         if self.can_drop:
             self.root.drop_target_register("DND_Files")
-            self.root.dnd_bind("<<Drop>>", lambda e: self.add(self.root.tk.splitlist(e.data)))
+            self.root.dnd_bind("<<Drop>>", lambda e: self._dropped(self.root.tk.splitlist(e.data)))
             self.root.dnd_bind("<<DropEnter>>", lambda e: (self.drop.configure(background=ui.DROP_OVER), e.action)[1])
             self.root.dnd_bind("<<DropLeave>>", lambda e: (self.drop.configure(background=ui.DROP), e.action)[1])
 
@@ -296,6 +299,7 @@ class App:
         if self.settings.dirty and not self.settings.confirm_leave():
             return
         self.stop_all()
+        self.paralegal.stop()
         self.hotkeys.stop()
         self.watcher.stop()
         if self.tray:
@@ -582,6 +586,12 @@ class App:
         if url and url.strip():
             url = url.strip()
             self.add([url if inputs.is_url(url) else "https://" + url])
+
+    def _dropped(self, items):
+        if self.nb.select() == str(self.case_tab):
+            self.paralegal.add(items)
+        else:
+            self.add(items)
 
     def add(self, items):
         self.drop.configure(background=ui.DROP)

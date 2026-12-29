@@ -23,7 +23,7 @@ EXTS = IMAGE_EXTS | PDF_EXTS
 MAX_DOWNLOAD = 200 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 400_000_000  # large scans are normal here; Pillow still refuses 2x this
 
-_pdf_lock = threading.RLock()  # PDFium is not thread-safe
+pdf_lock = threading.RLock()  # PDFium is not thread-safe
 _heif_ready = False
 
 
@@ -86,16 +86,15 @@ def expand(items, recursive=True):
 def walk(folder, recursive=True):
     for root, dirs, files in os.walk(folder):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".")) if recursive else []
-        for name in sorted(files, key=_natural):
+        for name in sorted(files, key=natural):
             if os.path.splitext(name)[1].lower() in EXTS and not name.startswith("."):
                 yield os.path.join(root, name)
 
 
-def _natural(name):
-    """page2 before page10."""
-    import re
-
-    return [(0, int(p), "") if p.isdigit() else (1, 0, p.lower()) for p in re.split(r"(\d+)", name) if p]
+def natural(name):
+    """page2 before page10, and scan.jpg before scan (1).jpg."""
+    stem, end = os.path.splitext(name)
+    return [(0, int(p), "") if p.isdigit() else (1, 0, p.lower()) for p in re.split(r"(\d+)", stem) if p], end.lower()
 
 
 def _sniff(path):
@@ -151,13 +150,21 @@ def _looks_pdf(source, data):
         raise InputError("can't open it: %s" % (exc.strerror or exc))
 
 
+def is_pdf(source):
+    return source.image is None and _looks_pdf(source, _blob(source))
+
+
+def open_pdf(source):
+    return _open_pdf(source, _blob(source))
+
+
 def count(source, pdf_text="ocr"):
     """Number of pages that have to be read as pictures, without rendering them."""
     if source.image is not None:
         return 1
     data = _blob(source)
     if _looks_pdf(source, data):
-        with _pdf_lock:
+        with pdf_lock:
             doc = _open_pdf(source, data)
             try:
                 if pdf_text != "auto":
@@ -266,12 +273,12 @@ def _open_pdf(source, data):
 
 
 def _pdf_pages(source, data, dpi, pdf_text, page_range):
-    with _pdf_lock:
+    with pdf_lock:
         doc = _open_pdf(source, data)
     try:
         total = len(doc)
         for n in parse_page_range(page_range, total):
-            with _pdf_lock:
+            with pdf_lock:
                 page = doc[n]
                 try:
                     text = _own_text(page) if pdf_text == "auto" else None
@@ -286,7 +293,7 @@ def _pdf_pages(source, data, dpi, pdf_text, page_range):
                     page.close()
             yield out
     finally:
-        with _pdf_lock:
+        with pdf_lock:
             doc.close()
 
 

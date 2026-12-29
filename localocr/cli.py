@@ -3,7 +3,7 @@ import argparse
 import os
 import sys
 
-from . import __version__, config, inputs, keystore, models, output, pipeline
+from . import __version__, config, fetch, inputs, keystore, llm, models, output, paralegal, pipeline
 from .engines import api
 from .result import join_pages
 
@@ -33,6 +33,14 @@ def parser():
     p.add_argument("--no-fallback", action="store_true", help="fail instead of falling back to this computer")
     p.add_argument("--no-recursive", action="store_true", help="don't look inside subfolders")
     p.add_argument("-c", "--copy", action="store_true", help="also copy the text to the clipboard")
+    p.add_argument("--paralegal", metavar="FOLDER", help="organize the inputs into this case folder: sorted and named "
+                   "copies, summaries, marked passages, a chronology (all on this computer)")
+    p.add_argument("--mark", metavar="WORDS", default="", help="with --paralegal: names or terms to mark, with commas")
+    p.add_argument("--pictures-together", action="store_true",
+                   help="with --paralegal: loose pictures are the pages of one document, in order of name")
+    p.add_argument("--language-model", choices=list(llm.MODELS) + [llm.OWN], help="with --paralegal: which one to use")
+    p.add_argument("--get-language-model", metavar="MODEL", nargs="?", const=llm.CATALOGUE[0].key,
+                   choices=list(llm.MODELS), help="download what --paralegal needs")
     p.add_argument("--version", action="version", version="LocalOCR " + __version__)
     return p
 
@@ -89,6 +97,57 @@ def get_model(key, say):
     return 0
 
 
+def get_language_model(key, say):
+    last = 0
+
+    def progress(done, total):
+        nonlocal last
+        if done - last > 200_000_000 or done == total:
+            last = done
+            say("%.1f of %.1f GB" % (done / 1e9, total / 1e9))
+    try:
+        llm.download(key, progress)
+    except fetch.FetchError as exc:
+        say(str(exc))
+        return 1
+    say("%s is ready" % llm.get(key).title)
+    return 0
+
+
+def organize(args, say):
+    cfg = config.load()
+    if args.language_model:
+        cfg["paralegal_model"] = args.language_model
+    if args.engine == "local" and args.model:
+        cfg["local_model"] = args.model
+    if args.engine not in (None, "local"):
+        say("--paralegal always reads on this computer; ignoring --engine " + args.engine)
+    folder = os.path.abspath(args.paralegal)
+    if os.path.isdir(folder) and os.listdir(folder) and not paralegal.is_case(folder):
+        say("%s already exists and isn't a case folder" % folder)
+        return 2
+    items, problems = paralegal.gather(args.inputs, args.pictures_together)
+    for text in problems:
+        say(text)
+    if not items:
+        say("nothing to organize")
+        return 2
+
+    def event(what, n, total, item, *_part):
+        if what in ("reading", "studying"):
+            say("%s %d of %d: %s" % (what, n + 1, total, item.name))
+        elif what == "studied" and item.doc.note:
+            say("%s: %s" % (item.name, item.doc.note))
+    case = paralegal.Case(os.path.basename(folder), folder, items, cfg, args.mark, event)
+    try:
+        case.run(lambda: llm.open_llm(cfg))
+    except (llm.LlmError, OSError) as exc:
+        say(str(exc))
+        return 1
+    print(case.index)
+    return 1 if problems or any(i.doc.error or i.doc.note for i in items) else 0
+
+
 def env_key(name):
     """A saved key, else the provider's usual environment variable (ANTHROPIC_API_KEY...)."""
     return keystore.get(name) or os.environ.get(name.upper(), "")
@@ -100,6 +159,10 @@ def main(argv):
         return list_models()
     if args.get_model:
         return get_model(args.get_model, lambda text: print("localocr: " + text, file=sys.stderr))
+    if args.get_language_model:
+        return get_language_model(args.get_language_model, lambda text: print("localocr: " + text, file=sys.stderr))
+    if args.paralegal:
+        return organize(args, lambda text: print("localocr: " + text, file=sys.stderr, flush=True))
     cfg = settings(args)
     fmt = args.format or cfg["format"]
 

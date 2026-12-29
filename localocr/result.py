@@ -19,6 +19,7 @@ class Page:
     note: str = ""  # e.g. "Claude failed (...); read on this computer instead"
     error: str = ""
     format: str = "text"
+    size: tuple = None  # of the picture that was read; what the boxes in ``lines`` refer to
     layouts: dict = field(default_factory=dict)  # {joined?: text}, for engines that say where lines are
 
     def relayout(self, join_lines):

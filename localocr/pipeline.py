@@ -76,6 +76,7 @@ def read_image(image, cfg, get_key=keystore.get):
             page.note = ("%s failed (%s). Read on this computer instead. %s" % (
                 engine_label(cfg), str(exc)[:160].rstrip("."), page.note)).strip()
     page.seconds = time.monotonic() - started
+    page.size = image.size
     return page
 
 

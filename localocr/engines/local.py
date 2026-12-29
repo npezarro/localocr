@@ -104,6 +104,7 @@ def read(image, cfg):
         for top, band in pieces:
             found, turns = _read_ppocr(band, model.key, may_turn=len(pieces) == 1)
             lines += _shift(found, top)
+    lines = layout.in_reading_order(lines)
     layouts = {joined: layout.to_text(lines, joined) for joined in (False, True)}
     if turns:
         for line in lines:

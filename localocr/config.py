@@ -40,6 +40,11 @@ DEFAULTS = {
     # Watched folder: new images/PDFs dropped there are read and saved as text
     "watch_enabled": False,
     "watch_folder": "",
+    # Paralegal: the language model (see llm.py CATALOGUE), or "own" = a server on this computer
+    "paralegal_model": "granite",
+    "paralegal_server": "http://localhost:11434/v1",
+    "paralegal_server_model": "",
+    "paralegal_folder": "",  # where case folders go; blank = Documents
     "history_limit": 500,
 }
 

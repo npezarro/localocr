@@ -17,6 +17,7 @@ class Item:
     x1: float
     y1: float
     h: float  # text height (less than y1 - y0 when the line is tilted)
+    n: int = 0  # which of the lines it came from
 
     @property
     def cy(self):
@@ -44,13 +45,13 @@ def to_items(lines):
             tilt = 0.0
     cos, sin = math.cos(-tilt), math.sin(-tilt)
     items = []
-    for line in lines:
+    for n, line in enumerate(lines):
         if not line.text.strip():
             continue
         pts = [(x * cos - y * sin, x * sin + y * cos) for x, y in line.box]
         side = (math.dist(line.box[0], line.box[3]) + math.dist(line.box[1], line.box[2])) / 2
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-        items.append(Item(line.text.strip(), min(xs), min(ys), max(xs), max(ys), max(1.0, side)))
+        items.append(Item(line.text.strip(), min(xs), min(ys), max(xs), max(ys), max(1.0, side), n))
     return items
 
 
@@ -216,6 +217,10 @@ def _joined_text(blocks):
         out.append(([joining.Row(text, row[0].x0, max(i.x1 for i in row), statistics.median(i.h for i in row),
                                  "\t" in text) for text, row in zip(texts, rs)], _breaks(rs)))
     return joining.join(out)
+
+
+def in_reading_order(lines):
+    return [lines[item.n] for block in _split(to_items(lines)) for row in rows(block) for item in row]
 
 
 def to_text(lines, join_lines=False):

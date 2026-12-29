@@ -2,6 +2,7 @@
 the OpenAI chat format (Ollama, LM Studio, vLLM...), which can be on this computer too."""
 import json
 import socket
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -44,8 +45,12 @@ def model_name(cfg):
 
 def is_on_this_computer(cfg):
     """True when the "API" is a server on this machine, so nothing leaves it."""
-    host = urllib.parse.urlparse(base_url(cfg)).hostname or ""
-    return cfg["api_provider"] == "custom" and (host in ("localhost", "::1") or host.startswith("127."))
+    return cfg["api_provider"] == "custom" and is_loopback(base_url(cfg))
+
+
+def is_loopback(url):
+    host = urllib.parse.urlparse(url).hostname or ""
+    return host in ("localhost", "::1") or bool(re.fullmatch(r"127(\.\d{1,3}){3}", host))
 
 
 def read(image, cfg, key):

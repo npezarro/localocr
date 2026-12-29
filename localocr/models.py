@@ -4,17 +4,15 @@ them. A model is a pair of files: a detector (finds the lines) and a reader (rea
 Standard ships with the app. The others are attached to this project's own ``models-1`` release on
 GitHub and checked against the hashes below. Nothing is downloaded unless the user asks for it here,
 and reading never downloads anything."""
-import hashlib
 import logging
 import os
 import sys
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 
-from . import __version__, paths
+from . import fetch, paths
 
 log = logging.getLogger(__name__)
+ModelError, Stopped = fetch.FetchError, fetch.Stopped  # what download() raises
 URL = "https://github.com/npezarro/localocr/releases/download/models-1/"
 PAGE = "https://github.com/npezarro/localocr/releases/tag/models-1"
 
@@ -99,14 +97,6 @@ if sys.platform in ("darwin", "win32"):
 MODELS = {m.key: m for m in CATALOGUE}
 
 
-class ModelError(Exception):
-    pass
-
-
-class Stopped(Exception):
-    pass
-
-
 def get(key):
     return MODELS.get(key) or MODELS["standard"]
 
@@ -140,34 +130,15 @@ def download(key, on_progress=None, cancel=None):
     """Fetch what's missing. ``on_progress(done, total)`` in bytes; ``cancel`` is an Event."""
     missing = get(key).missing
     total, done = sum(FILES[f][0] for f in missing), 0
+
+    def count(n):
+        nonlocal done
+        done += n
+        if on_progress:
+            on_progress(done, total)
+
     for file in missing:
-        size, digest = FILES[file]
-        target = path(file)
-        part = target + ".part"
-        try:
-            request = urllib.request.Request(URL + file, headers={"User-Agent": "LocalOCR/" + __version__})
-            seen = hashlib.sha256()
-            with urllib.request.urlopen(request, timeout=30) as response, open(part, "wb") as out:
-                while block := response.read(1 << 18):
-                    if cancel is not None and cancel.is_set():
-                        raise Stopped()
-                    out.write(block)
-                    seen.update(block)
-                    done += len(block)
-                    if on_progress:
-                        on_progress(done, total)
-            if seen.hexdigest() != digest:
-                raise ModelError("the download of %s was incomplete or changed on the way; try again" % file)
-            os.replace(part, target)
-        except urllib.error.HTTPError as exc:
-            raise ModelError("GitHub answered with error %d for %s" % (exc.code, file)) from exc
-        except urllib.error.URLError as exc:
-            raise ModelError("can't reach GitHub (%s)" % exc.reason) from exc
-        except OSError as exc:  # includes a connection that stalls half way
-            raise ModelError("the download stopped: %s" % (exc.strerror or exc)) from exc
-        finally:
-            if os.path.exists(part):
-                os.remove(part)
+        fetch.fetch(URL + file, path(file), *FILES[file], count, cancel)
 
 
 def remove(key):

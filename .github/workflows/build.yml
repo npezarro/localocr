@@ -55,7 +55,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.test.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -231,7 +231,7 @@ jobs:
           done
       - name: Test portable zip (macOS)
         if: runner.os == 'macOS'
-        timeout-minutes: 8
+        timeout-minutes: 25
         run: |
           mkdir -p results
           ditto -x -k "${{ matrix.artifact }}.zip" unzipped

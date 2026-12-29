@@ -1,0 +1,54 @@
+# The Paralegal's language models on the made-up case file, to compare what they write.
+# Artifacts case-<model> hold the case folders. Run by hand; nothing depends on it.
+name: language models
+
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Keys from localocr/llm.py, as a JSON list"
+        default: '["granite", "qwen4", "qwen2"]'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(inputs.models) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt reportlab
+      - run: python scripts/sample_case.py pile
+      - run: python -m localocr --get-language-model ${{ matrix.model }}
+      - name: Organize the case
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys, time
+          start = time.time()
+          run = subprocess.Popen([sys.executable, "-m", "localocr", "pile", "--paralegal", "case", "--mark",
+                                  "pipe, 72 hours", "--language-model", "${{ matrix.model }}"], stderr=subprocess.PIPE, text=True)
+          with open("times.txt", "w") as out:
+              for line in run.stderr:
+                  print("%6.1f s  %s" % (time.time() - start, line), end="")
+                  out.write("%6.1f s  %s" % (time.time() - start, line))
+              out.write("%6.1f s  exit %d\n" % (time.time() - start, run.wait()))
+          sys.exit(run.returncode)
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: case-${{ matrix.model }}
+          path: |
+            case
+            times.txt
+            data/llm.log
+          include-hidden-files: true

@@ -3,15 +3,16 @@ console); exit code 1 on failure.
 
 --selftest   the local engine reads the samples with the network cut off, plus PDF, layout,
              clipboard, keychain, HTTPS and hotkey registration
---smoke-ui   the real window: reads a file, saves settings, then snips a picture off the screen with
-             the hotkey and the mouse"""
+--smoke-ui   the real window: reads a file, saves settings, tries the models and the Paralegal, then
+             snips a picture off the screen with the hotkey and the mouse"""
 import json
 import os
 import platform
 import sys
+import time
 import traceback
 
-from . import __version__, config, inputs, models, output, paths, pipeline
+from . import __version__, config, inputs, llm, models, output, paths, pipeline
 
 
 def sample(name):
@@ -201,6 +202,8 @@ def _smoke_script(app, result, shots):
     app.setup_dialog.win.destroy()
 
     yield from _models_script(app, result, checks, shot)
+    if llm.supported():
+        yield from _paralegal_script(app, result, checks, shot)
     if sys.platform != "darwin":  # macOS uses its own snipping tool, which a script can't drive
         yield from _snip_script(app, result, checks, last_job, shot)
     app.pill.message("Copied 3 words")
@@ -235,6 +238,48 @@ def _models_script(app, result, checks, shot):
     window.close()
     models.remove("fast")
     checks["removes a model"] = not models.get("fast").installed
+
+
+def _paralegal_script(app, result, checks, shot):
+    """Get the smallest language model for real and have it organize the samples."""
+    tab, key = app.paralegal, min(llm.CATALOGUE, key=lambda m: m.bytes).key
+    app.nb.select(app.case_tab)
+    app.cfg["paralegal_model"] = key
+    tab.folder.set(os.path.join(paths.data_dir(), "smoke"))
+    tab.words.set("total")
+    tab.add([sample(name) for name in ("check.png", "receipt.jpg", "sample.pdf")])
+    result["paralegal"] = notes = {}
+    yield 0.3
+
+    def wait(seconds):
+        for _ in range(seconds):
+            yield 1
+            if not tab.busy:
+                return
+    if not llm.ready(key):
+        tab.get_model(ask=False)
+        yield from wait(600)
+        notes["download"] = tab.said.get()
+    checks["gets a language model"] = llm.ready(key)
+    start = time.monotonic()
+    tab.start()
+    yield from wait(900)
+    notes.update(said=tab.said.get(), seconds=round(time.monotonic() - start), folder=[
+        os.path.relpath(os.path.join(d, f), tab.case_folder()) for d, _dirs, files in os.walk(tab.case_folder()) for f in files])
+    notes["documents"] = [[i.name, i.doc.type, i.doc.title, i.doc.note or i.doc.error, len(i.doc.findings)]
+                          for i in tab.items if i.doc]
+    checks["organizes a case"] = bool(tab.done_folder) and not any(i.doc.note or i.doc.error for i in tab.items)
+    notes["log"] = _tail(os.path.join(paths.data_dir(), "llm.log"))
+    shot("paralegal")
+    app.nb.select(0)
+
+
+def _tail(path, lines=12):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read().splitlines()[-lines:]
+    except OSError as exc:
+        return [str(exc)]
 
 
 def _snip_script(app, result, checks, last_job, shot):
