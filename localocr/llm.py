@@ -3,6 +3,7 @@ from this computer and only with a password made up for each run, and stopped wh
 Or a server the user already runs here (Ollama, LM Studio). No text can go to another machine; the only
 other connection is the download the user asks for, checked against the hashes below."""
 import ctypes
+import http.client
 import json
 import logging
 import os
@@ -80,6 +81,10 @@ MODELS = {m.key: m for m in CATALOGUE}
 
 class LlmError(RuntimeError):
     """Worded for the user."""
+
+
+class LlmGone(LlmError):
+    """No point in asking anything else."""
 
 
 # ---------------------------------------------------------------------- what is here, and getting it
@@ -240,6 +245,12 @@ class Llm:
                 process.stdin.close()
             process.wait(10)
 
+    def _ended(self):
+        try:  # the connection breaks a moment before the process counts as ended
+            return self.process is None or self.process.wait(2) is not None
+        except subprocess.TimeoutExpired:
+            return False
+
     def ask(self, system, user, schema, max_tokens=900):
         body = {"model": self.name or "local", "temperature": 0, "max_tokens": max_tokens, "seed": 1,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -254,8 +265,15 @@ class Llm:
         except urllib.error.HTTPError as exc:
             raise LlmError("the language model answered with error %d: %s" % (
                 exc.code, exc.read(300).decode("utf-8", "replace"))) from exc
-        except (OSError, KeyError, ValueError) as exc:
-            raise LlmError("the language model stopped answering (%s)" % exc) from exc
+        except (OSError, http.client.HTTPException) as exc:
+            if self.server and self._ended():
+                raise LlmGone("the language model ended unexpectedly, perhaps for lack of memory. What is done is "
+                              "kept: close other programs and press Start again, or pick a smaller model") from exc
+            if not self.server:
+                raise LlmGone("%s doesn't answer (%s)" % (self.url, getattr(exc, "reason", exc))) from exc
+            raise LlmError("the language model took too long (%s)" % exc) from exc
+        except (KeyError, ValueError) as exc:
+            raise LlmError("the language model gave an answer that can't be read") from exc
         try:
             return json.loads(answer)
         except (TypeError, ValueError) as exc:  # cut off at max_tokens, or a server that ignores the schema

@@ -123,7 +123,12 @@ class Case:
                 self.on_event("studied", n, total, item)
             self._check()
             self.on_event("overview", total, total, None)
-            self.overview = casefile.overview([i.doc for i in self.items if self._counts(i)], model)
+            try:
+                self.overview = casefile.overview([i.doc for i in self.items if self._counts(i)], model)
+            except llm.LlmGone:
+                raise
+            except llm.LlmError as exc:  # the rest is still worth having
+                log.warning("overview: %s", exc)
         self.on_event("writing", total, total, None)
         self.write()
 
@@ -173,6 +178,8 @@ class Case:
             try:
                 item.doc = casefile.study(item.name, item.doc.pages, model, lambda part, parts: (
                     self._check(), self.on_event("part", n, total, item, part, parts)))
+            except llm.LlmGone:
+                raise
             except llm.LlmError as exc:
                 log.warning("%s: %s", item.name, exc)
                 item.doc.type, item.doc.title = "Other", item.name

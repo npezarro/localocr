@@ -137,6 +137,29 @@ def test_a_failing_answer_keeps_the_document(pile, tmp_path):
     assert not case.overview and "Not summarized" in page and "Documents/Other/IMG_10.png" in "\n".join(tree(tmp_path / "c"))
 
 
+def test_a_model_that_ends_stops_the_work_and_what_is_done_is_kept(pile, tmp_path):
+    class Dies(Clerk):
+        def ask(self, *args, **kwargs):
+            if self.asked:
+                raise llm.LlmGone("the language model ended unexpectedly")
+            return super().ask(*args, **kwargs)
+    with pytest.raises(llm.LlmGone):
+        run(pile, tmp_path / "c", Dies())
+    clerk = Clerk()
+    run(pile, tmp_path / "c", clerk)
+    assert len(clerk.asked) == 2  # the other document and the overview
+
+
+def test_a_failed_overview_costs_only_the_overview(pile, tmp_path):
+    class Half(Clerk):
+        def ask(self, system, user, schema, max_tokens=900):
+            if "overview" in schema["properties"]:
+                raise llm.LlmError("cut off")
+            return super().ask(system, user, schema)
+    case = run(pile, tmp_path / "c", Half())
+    assert not case.overview and "<h2>Overview" not in (tmp_path / "c" / "Index.html").read_text(encoding="utf-8")
+
+
 # ---------------------------------------------------------------------- the parts
 def test_sentences():
     text = ["Mr. Hale met Dr. A. Cole on Jan. 5, 2024 at 9 a.m. in St. Paul. He owes $1.50. \u201cPay now!\u201d she said.\nNo. 4 is next."]
@@ -264,8 +287,11 @@ def test_own_server():
         assert model.ask("s", "u", {"type": "object"}) == {"a": 1}
         with pytest.raises(llm.LlmError):
             model.ask("s", "u", {"type": "object"})
+        server.shutdown()
+        server.server_close()
+        with pytest.raises(llm.LlmGone, match="doesn't answer"):
+            model.ask("s", "u", {"type": "object"})
     assert seen[0]["model"] == "m" and seen[0]["response_format"]["json_schema"]["schema"] == {"type": "object"}
-    server.shutdown()
 
 
 def test_download_tries_again_by_itself(tmp_path, monkeypatch):
