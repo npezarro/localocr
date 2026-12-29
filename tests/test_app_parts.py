@@ -171,9 +171,9 @@ def wait_for(check, seconds=5):
 def test_watched_folder(tmp_path):
     (tmp_path / "old.png").write_bytes(b"old")
     got = []
-    w = watch.Watcher(got.append, interval=0.05)
+    w = watch.Watcher(got.append, interval=0.4)  # longer than a slow disk takes between two writes
     w.start(str(tmp_path))
-    time.sleep(0.2)
+    assert wait_for(lambda: os.path.exists(w._state_path))
     with open(tmp_path / "new.png", "wb") as f:  # arrives slowly
         for _ in range(6):
             f.write(b"x" * 10)
@@ -182,10 +182,10 @@ def test_watched_folder(tmp_path):
             time.sleep(0.03)
     (tmp_path / "notes.txt").write_text("not an image")
     assert wait_for(lambda: got)
-    time.sleep(0.3)
+    time.sleep(1)
     assert got == [str(tmp_path / "new.png")]
     w.stop()
-    time.sleep(0.15)
+    time.sleep(0.5)
     (tmp_path / "while-closed.png").write_bytes(b"y")
     again = []
     w2 = watch.Watcher(again.append, interval=0.05)

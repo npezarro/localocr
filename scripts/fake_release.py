@@ -6,10 +6,18 @@ import hashlib
 import http.server
 import json
 import os
+import socketserver
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from localocr import __version__  # noqa: E402
+
+
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        """Without HTTPServer's look-up of this computer's own name, which can hang on a Mac."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def main(port, folder):
@@ -23,7 +31,7 @@ def main(port, folder):
     with open(os.path.join(folder, "latest.json"), "w") as f:
         json.dump({"tag_name": "v" + __version__, "body": "Test release", "assets": assets}, f)
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=folder)
-    http.server.ThreadingHTTPServer(("127.0.0.1", port), handler).serve_forever()
+    Server(("127.0.0.1", port), handler).serve_forever()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import os
+import socket
 import sys
 import tempfile
 
@@ -8,6 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.environ["LOCALOCR_DATA_DIR"] = tempfile.mkdtemp(prefix="localocr-tests-")
 os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"  # never touch the real keychain
+socket.getfqdn = lambda name="": name or "localhost"  # http.server asks; on a Mac that hangs and raises a prompt
 
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 

@@ -239,7 +239,10 @@ jobs:
           "$app" --selftest --out "$PWD/results/selftest.json"
           python -c "import json,os,sys; d=json.load(open('results/selftest.json'))['data_dir']; sys.exit(0 if os.path.realpath(d)==os.path.realpath('unzipped/LocalOCR/data') else 'zip not portable: '+d)"
           # One Mac in dark mode, one in light, so the screenshots show both.
-          if [ "${{ matrix.name }}" = macos-arm64 ]; then defaults write -g AppleInterfaceStyle Dark; fi
+          if [ "${{ matrix.name }}" = macos-arm64 ]; then
+            osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
+            sleep 2; echo "appearance: $(defaults read -g AppleInterfaceStyle 2>/dev/null || echo Light)"
+          fi
           "$app" --smoke-ui "$PWD/results/smoke.json"
           grep -q '"ok": true' results/smoke.json
           "$app" samples/check.png | grep 4827
@@ -270,7 +273,8 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: 5
         run: |
-          python scripts/fake_release.py 8765 . & sleep 3
+          python scripts/fake_release.py 8765 . &
+          curl -sSf -m 5 --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8765/latest.json | head -c 200
           ditto -x -k "${{ matrix.artifact }}.zip" "to update"
           root="$PWD/to update/LocalOCR"; app="$root/LocalOCR.app"
           touch "$app/Contents/Resources/stale.txt"; echo mine > "$root/data/keep.txt"
