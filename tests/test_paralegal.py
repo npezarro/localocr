@@ -147,15 +147,16 @@ def test_sentences():
 
 
 def test_dates():
-    assert [d for _p, d in casefile.dates("On March 4, 2024, 5th of May 2023, 2022-01-31, 6/7/24, 31.12.2023 and Jun 19,2024; "
-                                             "not 13/45/2024 or June 2024")] == [
+    assert casefile.dates("On March 4, 2024, 5th of May 2023, 2022-01-31, 6/7/24, 31.12.2023 and Jun 19,2024; "
+                          "not 13/45/2024 or June 2024") == [
         "2024-03-04", "2023-05-05", "2022-01-31", "2024-06-07", "2023-12-31", "2024-06-19"]
 
 
 @pytest.mark.parametrize("claim, missing", [
     ("Lena Brandt owes $1,775.50 for July.", []), ("Brandt's rent is 1775.50.", []),
     ("Lena Brandt owes $1,757.50.", ["1,757.50"]), ("The tenant, Lena Grant, owes rent.", ["Grant"]),
-    ("Due on August 16, 2024.", ["16"]), ("It was signed on June 3, 2024.", ["3", "June"])])
+    ("Due on August 16, 2024.", ["August 16, 2024"]), ("Due on August 15, 2024.", []),
+    ("Signed on July 15, 2024 for $5.", ["July 15, 2024", "5"]), ("Due in June.", ["June"])])
 def test_what_is_not_in_the_document(claim, missing):
     assert casefile.not_in(claim, "Lena Brandt owes $1,775.50 for July. August 15, 2024.") == missing
 

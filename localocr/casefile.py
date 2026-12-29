@@ -108,8 +108,8 @@ def _iso(y, m, d):
     return "%04d-%02d-%02d" % (y, int(m), int(d)) if 1 <= int(m) <= 12 and 1 <= int(d) <= 31 else ""
 
 
-def dates(text, day_first=False):
-    """[(position, YYYY-MM-DD)] in reading order. 3/4/2024 is March 4 unless ``day_first``."""
+def _dates(text, day_first=False):
+    """[(start, end, YYYY-MM-DD)] in reading order. 3/4/2024 is March 4 unless ``day_first``."""
     found = []
     for pattern, order in _DATES:
         for m in pattern.finditer(text):
@@ -123,8 +123,13 @@ def dates(text, day_first=False):
             else:
                 iso = _iso(c, b, a) if day_first or int(a) > 12 else _iso(c, a, b)
             if iso:
-                found.append((m.start(), iso))
+                found.append((m.start(), m.end(), iso))
     return sorted(found)
+
+
+def dates(text, day_first=False):
+    """[YYYY-MM-DD] in reading order."""
+    return [iso for _start, _end, iso in _dates(text, day_first)]
 
 
 # ---------------------------------------------------------------------- checking what the model wrote
@@ -140,11 +145,16 @@ _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
 
 
 def not_in(claim, source):
-    """Numbers and names in ``claim`` that the document doesn't contain."""
-    have = " %s " % _plain(source)
-    months = {int(iso[5:7]) for _at, iso in dates(source)}  # "8/15/2024" does say August
+    """Dates, numbers and names in ``claim`` that the document doesn't contain."""
+    have, known_dates = " %s " % _plain(source), set(dates(source))
+    months = {int(iso[5:7]) for iso in known_dates}  # "8/15/2024" does say August
     known = {float(n.replace(",", "")) for n in _NUMBER.findall(source)}
-    missing = [n for n in _NUMBER.findall(claim) if float(n.replace(",", "")) not in known]
+    missing = []
+    for start, end, iso in reversed(_dates(claim)):  # as a whole: the day of one date and the year of another won't do
+        if iso not in known_dates:
+            missing.insert(0, claim[start:end])
+        claim = claim[:start] + claim[end:]
+    missing += [n for n in _NUMBER.findall(claim) if float(n.replace(",", "")) not in known]
     for match in re.finditer(r"\b[A-Z][\w\u2019'-]+", claim):
         word = match.group()
         starts = match.start() == 0 or claim[:match.start()].rstrip()[-1:] in ".:!?"
@@ -280,7 +290,7 @@ def study(name, pages, llm, on_part=None):
         return doc
     by_number = {s.n: s for s in sents}
     for s in sents:
-        for _at, iso in dates(s.text):
+        for iso in dates(s.text):
             doc.events.append((iso, s.page, s.text))
     parts = chunks(sents)
     for n, part in enumerate(parts):
@@ -294,8 +304,8 @@ def study(name, pages, llm, on_part=None):
             doc.type = says_it_is(whole) or answer["type"]
             doc.title = _whole_words(answer["title"], TITLE)
             doc.people = [p for p in dict.fromkeys(answer["people"]) if _plain(p) and _plain(p) in _plain(whole)]
-            known = [iso for _at, iso in dates(whole)]
-            given = [iso for _at, iso in dates(answer["date"])]
+            known = dates(whole)
+            given = dates(answer["date"])
             doc.date = given[0] if given and given[0] in known else known[0] if known else ""
         for item in answer["summary"]:
             source, point = by_number.get(item["sentence"]), _whole_words(item["point"], LONG)
@@ -342,8 +352,8 @@ def overview(docs, llm):
     out = []
     for item in answer["overview"]:
         cited = [shown[n - 1] for n in dict.fromkeys(item["documents"]) if 1 <= n <= len(shown)]
-        everything = "\n".join(t for d in shown for t in d.pages + [d.date, d.title])
+        source = "\n".join(t for d in cited or shown for t in d.pages + [d.date, d.title])
         point = _whole_words(item["point"], LONG)
         if point and _plain(point) not in {_plain(p) for p, _docs, _missing in out}:
-            out.append((point, cited, not_in(point, everything)))
+            out.append((point, cited, not_in(point, source)))
     return sorted(out, key=lambda o: min((d.date or "9999" for d in o[1]), default="9999"))

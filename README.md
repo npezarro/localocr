@@ -121,7 +121,7 @@ that is the only way.
 
 **Check what it writes.** This is a small model, not a lawyer, and it can miss things or get them wrong.
 What can be made certain is: marked passages, quotes and the chronology are the documents' own words as
-read, never written by the model, and a number or name in a summary that isn't in the document is
+read, never written by the model, and a date, number or name in a summary that isn't in the document is
 flagged. Misread print stays misread, so for anything that counts, look at the original.
 
 ## Install
