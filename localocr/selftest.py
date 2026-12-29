@@ -185,6 +185,8 @@ def _smoke_script(app, result, shots):
         yield 0.3
         if last_job().finished:
             break
+    if app.setup_dialog and app.setup_dialog.win.winfo_exists():  # the first start's question, in the way of the pictures
+        app.setup_dialog.win.destroy()
     checks["reads a file"] = "4827" in app.text.get("1.0", "end-1c")
     checks["history"] = len(app.history.items) >= 1
     result["status"], result["window"] = app.status_var.get(), [app.root.winfo_width(), app.root.winfo_height()]

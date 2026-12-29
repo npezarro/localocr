@@ -156,7 +156,8 @@ def not_in(claim, source):
 
 # ---------------------------------------------------------------------- what kind of document
 _HEADINGS = [(re.compile(p, re.I), kind) for p, kind in (
-    (r"\b(invoice|receipt|bill of sale|statement of charges)\b", "Invoice or receipt"),
+    (r"\b(invoice|receipt|statement of charges)", "Invoice or receipt"),  # also "INVOICENo.7731"
+    (r"\bbill of sale\b", "Contract or lease"),
     (r"\b(lease|agreement|contract|deed|promissory note)\b", "Contract or lease"),
     (r"\bnotice (of|to)\b|^dear\b", "Letter or notice"),
     (r"\breport\b", "Report"),

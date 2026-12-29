@@ -180,7 +180,7 @@ def test_long_documents_are_studied_in_parts_and_shortened():
     ("COMMERCIAL LEASE AGREEMENT\nThis Lease is made on", "Contract or lease"),
     ("From: A <a@x>\nTo: B <b@x>\nDate: Mon\nSubject: Report on the lease\n\nHello", "Email"),
     ("IN THE SUPERIOR COURT\nCase No. 5\nA INC., Plaintiff, v. B LLC, Defendant.\nCOMPLAINT", "Court document"),
-    ("INVOICE No. 7731\nTidewater", "Invoice or receipt"), ("Property Inspection Report\nBy", "Report"),
+    ("INVOICE No. 7731\nTidewater", "Invoice or receipt"), ("INVOICENo.7731\nTidewater", "Invoice or receipt"), ("Property Inspection Report\nBy", "Report"),
     ("NOTICE OF DEFAULT\nAugust 15", "Letter or notice"), ("March 3, 2024\n\nDear Mr. Hale,\nThe lease", "Letter or notice"),
     ("We signed the lease agreement yesterday and it went well.\nThe report is due.", ""), ("Sunset Pizza\nMenu", "")])
 def test_type_the_document_states(text, kind):

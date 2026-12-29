@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import threading
 
 from . import __version__, casefile, highlight, inputs, llm, pipeline, report
@@ -211,16 +212,16 @@ class Case:
 
     def _made(self, path):
         if path and os.path.exists(path):
-            stat = os.stat(path)
-            self.state["made"][os.path.relpath(path, self.folder).replace(os.sep, "/")] = [stat.st_size, stat.st_mtime_ns]
+            now = os.stat(path)
+            self.state["made"][os.path.relpath(path, self.folder).replace(os.sep, "/")] = [now.st_size, now.st_mtime_ns]
 
     def _remove_old(self):
         """What an earlier run made, unless someone changed it since."""
         for name, stamp in self.state["made"].items():
             path = os.path.join(self.folder, *name.split("/"))
             try:
-                stat = os.stat(path)
-                if [stat.st_size, stat.st_mtime_ns] == stamp:
+                now = os.stat(path)
+                if [now.st_size, now.st_mtime_ns] == stamp:
                     os.remove(path)
                     os.removedirs(os.path.dirname(path)) if os.path.dirname(path) != self.folder else None
             except OSError:  # gone already, open in another program, or a folder that isn't empty
@@ -245,6 +246,7 @@ class Case:
             number = " (page %02d)" % (n + 1) if len(item.sources) > 1 else ""
             path = self._path("Documents", kind, item.stem + number + os.path.splitext(source.path)[1].lower())
             shutil.copy2(source.path, path)
+            os.chmod(path, os.stat(path).st_mode | stat.S_IWRITE)  # Windows can't replace a read-only copy later
             item.files["Documents"].append(path)
 
     def _text(self, item):

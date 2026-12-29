@@ -71,7 +71,7 @@ CATALOGUE = [
     Model("granite", "Granite 4.2 3B", "Faster", _HF % (
         "ibm-granite/granite-4.2-3b-GGUF", "c40945d71cd90f249a56985e8155551a9188dc30", "granite-4.2-3b-Q4_K_M.gguf"),
         2244011552, "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5"),
-    Model("qwen2", "Qwen3.5 2B", "Alibaba", _HF % (
+    Model("qwen2", "Qwen3.5 2B", "Quickest, least careful", _HF % (
         "unsloth/Qwen3.5-2B-GGUF", "f6d5376be1edb4d416d56da11e5397a961aca8ae", "Qwen3.5-2B-Q4_K_M.gguf"),
         1280835840, "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"),
 ]
@@ -205,7 +205,8 @@ class Llm:
         if sys.platform.startswith("linux"):
             env["LD_LIBRARY_PATH"] = folder
         command = [self.server, "-m", self.model, "--host", "127.0.0.1", "--port", str(port), "-c", str(CONTEXT),
-                   "--parallel", "1", "--no-ui", "--offline", "--reasoning-budget", "0"] + extra
+                   "--parallel", "1", "--no-ui", "--offline", "--reasoning-budget", "0",
+                   "--cache-ram", "0"] + extra  # it would keep every document it has seen in memory
         kwargs = {"stdin": subprocess.DEVNULL, "creationflags": 0x08000000 | 0x00004000}  # no window, low priority
         if sys.platform != "win32":
             # When LocalOCR ends, however it ends, the pipe closes and the server is killed.
