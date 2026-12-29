@@ -234,7 +234,7 @@ def _size(text):
     return len(text) + 2 * sum(ord(c) > 0x2ff and not 0x2010 <= ord(c) <= 0x2030 for c in text)
 
 
-_REFERENCE = re.compile(r"[\s,]*\(?(?:\b(?:as stated in|as per|according to|per|see|from|in)\s+)?"
+_REFERENCE = re.compile(r"[\s,\-\u2013]*\(?(?:\b(?:as stated in|as per|according to|per|see|from|in)\s+)?"
                         r"(?:\b(?:sentences?|documents?)\b:?\s*)?\[\d{1,3}(?:\s*[-,\u2013]\s*\d{1,3})*\]"
                         r"(?:[\s,]*(?:and\s+)?\[\d{1,3}(?:\s*[-,\u2013]\s*\d{1,3})*\])*\)?", re.I)
 
@@ -303,7 +303,8 @@ def study(name, pages, llm, on_part=None):
         if n == 0:
             doc.type = says_it_is(whole) or answer["type"]
             doc.title = _whole_words(answer["title"], TITLE)
-            doc.people = [p for p in dict.fromkeys(answer["people"]) if _plain(p) and _plain(p) in _plain(whole)]
+            doc.people = [p for p in dict.fromkeys(answer["people"])  # "you" and "the tenant" aren't names
+                          if not p.islower() and _plain(p) and _plain(p) in _plain(whole)]
             known = dates(whole)
             given = dates(answer["date"])
             doc.date = given[0] if given and given[0] in known else known[0] if known else ""

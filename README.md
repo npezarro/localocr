@@ -112,7 +112,7 @@ It needs a language model that runs on your computer. Pick one in the tab and pr
 | **Granite 4.2 3B** | 2.2 GB | Somewhat faster, misses more |
 | **Qwen3.5 2B** | 1.3 GB | Smallest and quickest, for slow computers. Gets things wrong more often |
 
-Without a graphics card, count on up to a minute for a one-page document. It uses up to 6 GB of memory
+Without a graphics card, count on about a minute per page. It uses up to 6 GB of memory
 while it works, so close other big programs on a computer with 8 GB. After *Stop*, *Start* goes on where
 it left off.
 
