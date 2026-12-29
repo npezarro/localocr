@@ -214,6 +214,15 @@ def test_type_the_document_states(text, kind):
     assert casefile.says_it_is(text) == kind
 
 
+@pytest.mark.parametrize("text, title, answer, kind", [
+    ("Corner Cafe\nLatte 4.50", "Receipt for Corner Cafe", "Other", "Invoice or receipt"),
+    ("Corner Cafe\nLatte 4.50", "Receipt for Corner Cafe", "Notes", "Notes"),  # a real answer stands
+    ("Sunset Pizza\nMenu", "Menu with a note about the lease", "Other", "Other"),
+    ("NOTICE OF DEFAULT\nAugust 15", "Report on a default", "Other", "Letter or notice")])
+def test_title_helps_when_the_model_gives_up(text, title, answer, kind):
+    assert casefile.sort(text, title, answer) == kind
+
+
 @pytest.mark.parametrize("written, shown", [
     ("It ends in 2029, as stated in sentence [4].", "It ends in 2029."),
     ("He may deduct it within 72 hours, per sentences [6] and [11-12].", "He may deduct it within 72 hours."),
@@ -337,7 +346,8 @@ def test_own_server_is_checked_before_any_reading():
         llm.look(dict(cfg, paralegal_model="qwen4"))
 
 
-STANDIN = """import http.server, sys
+STANDIN = """import http.server, socket, sys
+socket.getfqdn = lambda name="": name or "localhost"  # as in conftest.py, which this process doesn't load
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)

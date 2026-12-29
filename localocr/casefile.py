@@ -195,6 +195,13 @@ def says_it_is(text):
     return ""
 
 
+def sort(text, title, kind):
+    """The type: what the document says it is, else the model's answer. A small model may call it "Receipt for
+    Corner Cafe" and still answer Other: then its own title decides."""
+    return says_it_is(text) or (kind if kind != "Other" else next(
+        (named for pattern, named in _HEADINGS if pattern.match(title)), kind))
+
+
 # ---------------------------------------------------------------------- the questions
 SYSTEM = ("You sort and summarize documents for a legal assistant. You are given one document as numbered sentences. "
           "Use only what the document says. Copy names, dates and amounts exactly. Never guess: leave a field empty "
@@ -307,7 +314,7 @@ def study(name, pages, llm, on_part=None):
         answer = llm.ask(SYSTEM, _ASK % (name, where, listing, "document" if len(parts) == 1 else "part",
                                          _ASK_FIRST if n == 0 else ""), _schema(n == 0))
         if n == 0:
-            doc.type = says_it_is(whole) or answer["type"]
+            doc.type = sort(whole, answer["title"], answer["type"])
             doc.title = _whole_words(answer["title"], TITLE)
             doc.people = [p for p in dict.fromkeys(answer["people"])  # "you" and "the tenant" aren't names
                           if not p.islower() and _plain(p) and _plain(p) in _plain(whole)]
