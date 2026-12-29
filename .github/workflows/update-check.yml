@@ -1,0 +1,72 @@
+# After a release: take a published older version and let it update itself from GitHub, as users do.
+name: update check
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "Published version to start from, such as v0.2.0"
+        required: true
+permissions:
+  contents: read
+env:
+  FROM: ${{ inputs.from }}
+  RELEASES: https://github.com/${{ github.repository }}/releases
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $latest = (Invoke-RestMethod "https://api.github.com/repos/${{ github.repository }}/releases/latest" -Headers @{Authorization = "Bearer ${{ github.token }}"}).tag_name.TrimStart("v")
+          function Test-Update($root, $data, $name) {
+            $cli = "$root\localocr-cli.exe"
+            $before = (& $cli --version | Out-String).Trim()
+            New-Item -ItemType Directory -Force $data | Out-Null
+            "mine" | Set-Content "$data\keep.txt"
+            $p = Start-Process -FilePath "$root\LocalOCR.exe" -ArgumentList "--update-now","$PWD\$name.json" -PassThru
+            $p.WaitForExit()
+            Get-Content "$name.json"
+            for ($i = 0; $i -lt 120; $i++) {
+              Start-Sleep -Seconds 1
+              if ((Get-Process LocalOCR -ErrorAction SilentlyContinue) -and -not (Test-Path "$root\_internal.old")) { break }
+            }
+            if ($i -ge 120) { Get-ChildItem $root; Write-Error "$name didn't update and restart"; exit 1 }
+            Start-Sleep -Seconds 5
+            Stop-Process -Name LocalOCR -Force
+            $after = (& $cli --version | Out-String).Trim()
+            Write-Host "${name}: $before -> $after (latest: $latest), after $i s"
+            if ($before -eq $after -or $after -notmatch [regex]::Escape($latest)) { Write-Error "$name is still $after"; exit 1 }
+            if (-not (Test-Path "$data\keep.txt")) { Write-Error "$name lost the user's data"; exit 1 }
+            if ((& $cli samples\check.png | Out-String) -notmatch "4827") { Write-Error "$name can't read after the update"; exit 1 }
+          }
+          curl.exe -sSfL --retry 3 -o old.zip "$env:RELEASES/download/$env:FROM/LocalOCR-windows-x64.zip"
+          curl.exe -sSfL --retry 3 -o old.exe "$env:RELEASES/download/$env:FROM/LocalOCR-Setup-x64.exe"
+          Expand-Archive old.zip -DestinationPath old
+          Test-Update "$PWD\old\LocalOCR" "$PWD\old\LocalOCR\data" "portable"
+          Start-Process -FilePath .\old.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          Test-Update "$env:LOCALAPPDATA\Programs\LocalOCR" "$env:LOCALAPPDATA\LocalOCR" "installed"
+          exit 0
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          latest=$(curl -sSf -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/${{ github.repository }}/releases/latest" | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'].lstrip('v'))")
+          curl -sSfL --retry 3 -o old.zip "$RELEASES/download/$FROM/LocalOCR-macos-intel.zip"
+          ditto -x -k old.zip old
+          app="$PWD/old/LocalOCR/LocalOCR.app"; exe="$app/Contents/MacOS/LocalOCR"
+          version() { /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$app/Contents/Info.plist"; }
+          before=$(version); echo mine > old/LocalOCR/data/keep.txt
+          "$exe" --update-now "$PWD/update.json"; cat update.json; echo
+          for i in $(seq 120); do
+            sleep 1
+            if [ "$(version 2>/dev/null)" != "$before" ] && [ ! -e "$app.old" ] && pgrep -f "old/LocalOCR/LocalOCR.app" >/dev/null; then break; fi
+          done
+          sleep 5; pkill -f "old/LocalOCR/LocalOCR.app" || true
+          echo "$before -> $(version) (latest: $latest), after $i s"
+          [ "$(version)" = "$latest" ] && [ -e old/LocalOCR/data/keep.txt ]
+          "$exe" --selftest --out "$PWD/selftest.json"; python3 -c "import json; d=json.load(open('selftest.json')); print(d.get('ok'), d.get('version'))"

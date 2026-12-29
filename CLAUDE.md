@@ -35,6 +35,7 @@ structure and conventions, not code.
 - Assets: `python scripts/make_assets.py`.
 - Release: set `__version__`, commit, tag `v<version>`, push the tag. The tag must match or CI fails.
   Windows/macOS builds don't run on ordinary pushes; use `gh workflow run build -f platform=windows`.
+  Once published, run `gh workflow run "update check" -f from=v<previous version>`: a real update from GitHub.
 
 ## Rules
 - Local means local: nothing in the local path may open a connection. `tests/test_local.py` and the
