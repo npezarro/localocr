@@ -48,8 +48,9 @@ class ParalegalTab:
         self.open_btn = ttk.Button(foot, text="Open the case", command=self.open_case, state="disabled")
         self.open_btn.pack(side="right")
         self.said = tk.StringVar()
-        self.said_label = ttk.Label(foot, textvariable=self.said, foreground=ui.MUTED)
-        self.said_label.pack(side="left", padx=px(6))
+        self.said_label = said = ttk.Label(foot, textvariable=self.said, foreground=ui.MUTED, justify="left")
+        said.pack(side="left", fill="x", expand=True, padx=px(6))
+        said.bind("<Configure>", lambda e: said.configure(wraplength=max(px(150), e.width)))
         self.bar = ttk.Progressbar(parent, maximum=1000)
         self.bar.pack(side="bottom", fill="x", pady=(px(8), 0))
 
@@ -282,7 +283,7 @@ class ParalegalTab:
             except (llm.LlmError, fetch.FetchError) as exc:
                 text = str(exc)
                 self.q.put(("end", "Stopped. Start again to go on from here." if cancel.is_set() else
-                            text[:1].upper() + text[1:] + ".", ui.AMBER if cancel.is_set() else ui.BAD))
+                            text[:1].upper() + text[1:] + ("" if text[-1:] in ".?!" else "."), ui.AMBER if cancel.is_set() else ui.BAD))
             except Exception as exc:
                 log.exception("paralegal")
                 self.q.put(("end", "It stopped: %s" % str(exc)[:200], ui.BAD))

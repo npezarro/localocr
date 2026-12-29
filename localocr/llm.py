@@ -191,7 +191,7 @@ def _own_name(cfg):
     except (urllib.error.HTTPError, ValueError, KeyError, TypeError):  # it's there, but keeps no list
         there = []
     except (OSError, http.client.HTTPException) as exc:
-        raise LlmGone("%s doesn't answer (%s). Is it running?" % (url, getattr(exc, "reason", exc))) from exc
+        raise LlmGone("no server answers at %s (%s). Is it running?" % (url, getattr(exc, "reason", exc))) from exc
     if not name and len(there) != 1:
         raise LlmError("type the name of the model to use" + (": " + ", ".join(there[:8]) if there else ""))
     return name or there[0]
@@ -296,7 +296,7 @@ class Llm:
                 raise LlmGone("the language model ended unexpectedly, perhaps for lack of memory. What is done is "
                               "kept: close other programs and press Start again, or pick a smaller model") from exc
             if not self.server:
-                raise LlmGone("%s doesn't answer (%s)" % (self.url, getattr(exc, "reason", exc))) from exc
+                raise LlmGone("your server at %s doesn't answer (%s)" % (self.url, getattr(exc, "reason", exc))) from exc
             raise LlmError("the language model took too long (%s)" % exc) from exc
         except (KeyError, ValueError) as exc:
             raise LlmError("the language model gave an answer that can't be read") from exc
