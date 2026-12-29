@@ -4,7 +4,10 @@ import http.server
 import json
 import os
 import re
+import subprocess
+import sys
 import threading
+import time
 
 import pytest
 from conftest import picture
@@ -292,6 +295,47 @@ def test_own_server():
         with pytest.raises(llm.LlmGone, match="doesn't answer"):
             model.ask("s", "u", {"type": "object"})
     assert seen[0]["model"] == "m" and seen[0]["response_format"]["json_schema"]["schema"] == {"type": "object"}
+
+
+STANDIN = """import http.server, sys
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), Handler).serve_forever()
+"""
+APP = """import sys, time
+from localocr import llm
+model = llm.Llm(sys.executable, "standin").__enter__()
+print(model.url, flush=True)
+time.sleep(120)
+"""
+
+
+def test_the_engine_ends_when_the_app_is_killed(tmp_path):
+    """On every system: nobody is left with gigabytes in use after a crash."""
+    (tmp_path / "standin.py").write_text(STANDIN)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(tmp_path), root]), LOCALOCR_DATA_DIR=str(tmp_path / "data"))
+    app = subprocess.Popen([sys.executable, "-c", APP], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        health = app.stdout.readline().strip().replace("/v1", "/health")
+
+        def answers():
+            try:
+                with llm.LOOPBACK.open(health, timeout=5) as response:
+                    return response.status == 200
+            except OSError:
+                return False
+        assert health.startswith("http://127.0.0.1:") and answers()
+    finally:
+        app.kill()
+        app.wait(10)
+        app.stdout.close()
+    end = time.monotonic() + 15
+    while answers() and time.monotonic() < end:
+        time.sleep(0.2)
+    assert not answers()
 
 
 def test_download_tries_again_by_itself(tmp_path, monkeypatch):
