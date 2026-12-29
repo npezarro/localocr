@@ -1,0 +1,285 @@
+name: build
+
+# Unit tests run on every push. The Windows and macOS builds run for tags, pull requests and by
+# hand: while this repository is private their minutes are billed (macOS at ten times Linux).
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Which builds"
+        type: choice
+        options: [all, windows, macos-arm64, macos-intel]
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest reportlab
+      - run: python -m pytest -q --durations=5
+        env:
+          DISPLAY: ""
+
+  build:
+    needs: test
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: windows, os: windows-latest, artifact: LocalOCR-windows-x64}
+          - {name: macos-arm64, os: macos-15, artifact: LocalOCR-macos-arm64}
+          - {name: macos-intel, os: macos-15-intel, artifact: LocalOCR-macos-intel}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      # Empty when this platform wasn't asked for (matrix values can't be used in the job's "if").
+      GO: ${{ (github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == matrix.name) && 'yes' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.GO
+      - uses: actions/setup-python@v5
+        if: env.GO
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        if: env.GO
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller==6.22.3 pytest reportlab
+      - name: Unit tests
+        if: env.GO
+        run: python -m pytest -q --durations=5
+      - name: macOS icon
+        if: env.GO && runner.os == 'macOS'
+        run: |
+          mkdir -p build/icon.iconset
+          for s in 16 32 128 256 512; do
+            sips -z $s $s assets/icon.png --out build/icon.iconset/icon_${s}x${s}.png >/dev/null
+            sips -z $((s*2)) $((s*2)) assets/icon.png --out build/icon.iconset/icon_${s}x${s}@2x.png >/dev/null
+          done
+          iconutil -c icns build/icon.iconset -o build/icon.icns
+      - name: Build
+        if: env.GO
+        run: pyinstaller --noconfirm localocr.spec
+      - name: Version
+        if: env.GO
+        id: ver
+        shell: bash
+        run: |
+          v=$(python -c 'import localocr; print(localocr.__version__)')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then
+            echo "::error::tag $GITHUB_REF_NAME but localocr/__init__.py says $v"; exit 1
+          fi
+
+      # ---------------- Windows: portable zip + installer ----------------
+      - name: Package (Windows)
+        if: env.GO && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          Copy-Item -Recurse dist/LocalOCR pkg/LocalOCR
+          Copy-Item README.md, LICENSE, THIRD_PARTY.md pkg/LocalOCR/
+          New-Item -ItemType Directory -Force pkg/LocalOCR/data | Out-Null
+          "LocalOCR keeps your settings, history and downloaded models in this folder, so the whole app stays portable. Delete the folder to reset." | Set-Content pkg/LocalOCR/data/README.txt
+          Compress-Archive -Path pkg/LocalOCR -DestinationPath "${{ matrix.artifact }}.zip"
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress | Out-Null }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc /Qp "/DAppVersion=${{ steps.ver.outputs.version }}" "/DSourceDir=$PWD\dist\LocalOCR" installer\localocr.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Move-Item dist/LocalOCR-Setup-x64.exe LocalOCR-Setup-x64.exe
+      - name: Test portable zip (Windows)
+        if: env.GO && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force results | Out-Null
+          Expand-Archive "${{ matrix.artifact }}.zip" -DestinationPath unzipped
+          $exe = Resolve-Path unzipped/LocalOCR/LocalOCR.exe
+          $p = Start-Process -FilePath $exe -ArgumentList "--selftest","--out","$PWD/results/selftest.json" -Wait -PassThru
+          Get-Content results/selftest.json
+          if ($p.ExitCode -ne 0) { exit 1 }
+          $sel = Get-Content results/selftest.json | ConvertFrom-Json
+          if ($sel.data_dir -ne (Join-Path (Resolve-Path unzipped/LocalOCR) "data")) { Write-Error "zip is not portable: $($sel.data_dir)"; exit 1 }
+          $p = Start-Process -FilePath $exe -ArgumentList "--smoke-ui","$PWD/results/smoke.json" -Wait -PassThru
+          Get-Content results/smoke.json
+          if ($p.ExitCode -ne 0) { exit 1 }
+          if (-not (Select-String -Path results/smoke.json -Pattern '"ok": true' -Quiet)) { exit 1 }
+      - name: Test command line (Windows)
+        if: env.GO && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cli = Resolve-Path unzipped/LocalOCR/localocr-cli.exe
+          $text = & $cli samples\check.png | Out-String
+          Write-Host $text
+          if ($LASTEXITCODE -ne 0 -or $text -notmatch "4827") { exit 1 }
+          & $cli samples\sample.pdf samples\receipt.jpg --format json --out results\cli
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path results\cli\sample.pdf.ocr.json)) { exit 1 }
+          & $cli missing.png; if ($LASTEXITCODE -ne 1) { Write-Error "expected exit code 1, got $LASTEXITCODE"; exit 1 }
+          exit 0
+      - name: Test opening files with the app (Windows)
+        if: env.GO && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path unzipped/LocalOCR/LocalOCR.exe
+          Start-Process -FilePath $exe -ArgumentList "samples\check.png"
+          Start-Sleep -Seconds 15
+          Start-Process -FilePath $exe -ArgumentList "samples\receipt.jpg" -Wait  # hands over to the first
+          Start-Sleep -Seconds 10
+          $n = @(Get-Process LocalOCR).Count
+          Stop-Process -Name LocalOCR -Force
+          $h = Get-Content -Raw -Encoding utf8 unzipped/LocalOCR/data/history.jsonl
+          Write-Host $h
+          if ($n -ne 1) { Write-Error "$n copies running"; exit 1 }
+          if ($h -notmatch "receipt.jpg" -or $h -notmatch "Flat white") { Write-Error "second launch didn't hand over its file"; exit 1 }
+      - name: Test installer (Windows)
+        if: env.GO && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .\LocalOCR-Setup-x64.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/TASKS=desktopicon" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "installer exit $($p.ExitCode)"; exit 1 }
+          $app = Join-Path $env:LOCALAPPDATA "Programs\LocalOCR\LocalOCR.exe"
+          if (-not (Test-Path $app)) { Write-Error "not installed at $app"; exit 1 }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath("Desktop")) "LocalOCR.lnk"))) { Write-Error "no desktop shortcut"; exit 1 }
+          $p = Start-Process -FilePath $app -ArgumentList "--selftest","--out","$PWD/results/installed.json" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content results/installed.json; exit 1 }
+          $sel = Get-Content results/installed.json | ConvertFrom-Json
+          if ($sel.data_dir -ne (Join-Path $env:LOCALAPPDATA "LocalOCR")) { Write-Error "installed copy should use %LOCALAPPDATA%\LocalOCR, got $($sel.data_dir)"; exit 1 }
+          $un = Join-Path $env:LOCALAPPDATA "Programs\LocalOCR\unins000.exe"
+          $p = Start-Process -FilePath $un -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          Start-Sleep -Seconds 3
+          if (Test-Path $app) { Write-Error "uninstall left $app"; exit 1 }
+          Write-Host "install -> selftest -> uninstall OK"
+
+      # ---------------- macOS: portable zip + dmg ----------------
+      - name: Package (macOS)
+        if: env.GO && runner.os == 'macOS'
+        run: |
+          scripts/macos_sign.sh - dist/LocalOCR.app
+          mkdir -p pkg/LocalOCR/data dmgroot
+          cp -R dist/LocalOCR.app pkg/LocalOCR/
+          cp README.md LICENSE THIRD_PARTY.md pkg/LocalOCR/
+          echo "LocalOCR keeps your settings, history and downloaded models in this folder, so the whole app stays portable. Delete the folder to reset." > pkg/LocalOCR/data/README.txt
+          ditto -c -k --sequesterRsrc --keepParent pkg/LocalOCR "${{ matrix.artifact }}.zip"
+          cp -R dist/LocalOCR.app dmgroot/
+          ln -s /Applications dmgroot/Applications
+          cat > "dmgroot/Read me first.txt" <<'TXT'
+          1. Drag LocalOCR into Applications.
+          2. LocalOCR isn't notarized by Apple, so the first time you open it macOS will refuse.
+             Open System Settings > Privacy & Security, scroll down and click "Open Anyway" next
+             to LocalOCR (or run: xattr -dr com.apple.quarantine /Applications/LocalOCR.app).
+          3. The first time you snip the screen, macOS asks for Screen Recording permission. Allow
+             it, then quit and reopen LocalOCR.
+          TXT
+          # hdiutil intermittently fails with "Resource busy" on GitHub's macOS runners.
+          for attempt in 1 2 3 4 5; do
+            if hdiutil create -volname LocalOCR -srcfolder dmgroot -ov -format UDZO "${{ matrix.artifact }}.dmg"; then break; fi
+            if [ "$attempt" = 5 ]; then exit 1; fi
+            echo "hdiutil busy, retrying ($attempt)"; sleep $((attempt * 5))
+          done
+      - name: Test portable zip (macOS)
+        if: env.GO && runner.os == 'macOS'
+        timeout-minutes: 8
+        run: |
+          mkdir -p results
+          ditto -x -k "${{ matrix.artifact }}.zip" unzipped
+          app=unzipped/LocalOCR/LocalOCR.app/Contents/MacOS/LocalOCR
+          "$app" --selftest --out "$PWD/results/selftest.json"
+          python -c "import json,os,sys; d=json.load(open('results/selftest.json'))['data_dir']; sys.exit(0 if os.path.realpath(d)==os.path.realpath('unzipped/LocalOCR/data') else 'zip not portable: '+d)"
+          "$app" --smoke-ui "$PWD/results/smoke.json"
+          grep -q '"ok": true' results/smoke.json
+          "$app" samples/check.png | grep 4827
+          "$app" missing.png && exit 1 || test $? = 1
+      - name: Test opening files with the app (macOS)
+        if: env.GO && runner.os == 'macOS'
+        timeout-minutes: 3
+        run: |
+          app="$PWD/unzipped/LocalOCR/LocalOCR.app"
+          open -a "$app" samples/check.png; sleep 25
+          open -a "$app" samples/receipt.jpg; sleep 15
+          pkill -f LocalOCR.app/Contents/MacOS || true
+          cat unzipped/LocalOCR/data/history.jsonl
+          grep -q "Flat white" unzipped/LocalOCR/data/history.jsonl
+      - name: Test dmg (macOS)
+        if: env.GO && runner.os == 'macOS'
+        timeout-minutes: 8
+        run: |
+          hdiutil attach "${{ matrix.artifact }}.dmg" -nobrowse -mountpoint /tmp/lodmg
+          test -L /tmp/lodmg/Applications && test -d /tmp/lodmg/LocalOCR.app
+          cp -R /tmp/lodmg/LocalOCR.app /tmp/LocalOCR.app
+          hdiutil detach /tmp/lodmg
+          codesign --verify --deep /tmp/LocalOCR.app
+          /tmp/LocalOCR.app/Contents/MacOS/LocalOCR --selftest --out "$PWD/results/installed.json" > /dev/null || { cat results/installed.json; exit 1; }
+          python -c "import json,os,sys; d=json.load(open('results/installed.json'))['data_dir']; sys.exit(0 if d==os.path.expanduser('~/Library/Application Support/LocalOCR') else 'installed app should use Application Support, got '+d)"
+
+      # The system's own reader. Windows Server runners may have no OCR language installed, so this
+      # reports instead of failing the build; read results/system.json.
+      - name: Test the system engine
+        if: env.GO
+        continue-on-error: true
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then app=unzipped/LocalOCR/localocr-cli.exe; else app=unzipped/LocalOCR/LocalOCR.app/Contents/MacOS/LocalOCR; fi
+          "$app" --selftest --model system --out results/system.json
+      - name: App log
+        if: always() && env.GO
+        shell: bash
+        run: cat unzipped/LocalOCR/data/localocr.log 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always() && env.GO
+        with:
+          name: results-${{ matrix.name }}
+          path: results
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: env.GO
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.zip
+            ${{ matrix.artifact }}.dmg
+            LocalOCR-Setup-x64.exe
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # One release, published only after every platform built and passed its tests.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: LocalOCR-*
+          merge-multiple: true
+      - name: Check all six files are there
+        run: |
+          ls -la dist
+          for f in LocalOCR-Setup-x64.exe LocalOCR-windows-x64.zip LocalOCR-macos-arm64.zip \
+                   LocalOCR-macos-arm64.dmg LocalOCR-macos-intel.zip LocalOCR-macos-intel.dmg; do
+            test -s "dist/$f" || { echo "missing $f"; exit 1; }
+          done
+      - uses: softprops/action-gh-release@v2
+        with:
+          fail_on_unmatched_files: true
+          files: dist/*

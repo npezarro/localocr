@@ -1,0 +1,115 @@
+# LocalOCR
+
+Get the text out of anything you can see: screenshots, photos, scans, PDFs. It reads **on your own
+computer** by default, offline and free, and can use your **Claude or ChatGPT subscription**, an
+**API key** or **your own server** when a page needs more.
+
+Windows and macOS. A sibling of [LocalFlow](https://github.com/npezarro/localflow), with the same
+idea for pictures instead of speech.
+
+Press **Alt+Shift+S** anywhere (Option+Shift+S on a Mac), drag a box, and the text is on your
+clipboard.
+
+## What it reads
+
+| Input | How |
+|---|---|
+| Part of the screen | **Alt+Shift+S** in any app, or the *Snip screen* button |
+| Image or files on the clipboard | **Alt+Shift+C**, or *Paste image* |
+| Files | drag and drop, *Open files*, or drop them on the app's icon |
+| Whole folders | drag and drop, or *Open folder* (subfolders included) |
+| Web address of an image or PDF | *Web address* |
+| A watched folder | Settings: every new file that arrives is read and saved as text |
+| Command line | files, folders, addresses, clipboard, screen or standard input ([below](#command-line)) |
+
+Formats: PNG, JPEG, WebP, HEIC (iPhone photos), TIFF (multi-page), BMP, GIF, AVIF, JPEG 2000, PDF.
+Pages of a PDF that already contain text are copied exactly, without OCR; scanned pages are read as
+pictures.
+
+Columns are read one after the other, table cells stay on their row separated by tabs (paste them
+into a spreadsheet), and pages that are sideways, upside down or slightly tilted are straightened.
+
+## Who does the reading
+
+Pick it at the top right of the window. The line below it always says whether images leave your
+computer. Anything online is switched on only after it has read a test picture correctly.
+
+| Engine | Cost | Images go to | Good for |
+|---|---|---|---|
+| **This computer** (default) | free | nowhere | clean print and screenshots, 50 languages |
+| **Claude subscription** | your Pro/Max plan, through Claude Code | Anthropic | handwriting, photos, complex pages |
+| **ChatGPT subscription** | your ChatGPT plan, through the Codex CLI | OpenAI | same |
+| **API key**: Claude, OpenAI, Gemini, Mistral OCR | what you use | that provider | same, without a subscription |
+| **Your own server**: Ollama, LM Studio, vLLM | free | your server | larger private models |
+
+If an online engine fails (no connection, usage limit), the page is read on this computer instead
+and the result says so. You can turn that off. Before more than 25 pages go online it asks first.
+
+On this computer there are three models, in Settings: **Standard** (bundled), **Fast** (6 MB
+download) and **Accurate** (140 MB download, slower), plus the reader built into macOS or Windows.
+
+For Ollama: `ollama pull glm-ocr`, then choose *Your own server*. Nothing else to fill in.
+
+## Install
+
+Download from [Releases](https://github.com/npezarro/localocr/releases/latest):
+
+- **Windows**: `LocalOCR-Setup-x64.exe`, or `LocalOCR-windows-x64.zip` to run without installing.
+  The app isn't code-signed, so Windows shows "Windows protected your PC" the first time: click
+  *More info*, then *Run anyway*.
+- **macOS 13 or later**: `LocalOCR-macos-arm64.dmg` (Apple silicon) or `LocalOCR-macos-intel.dmg`.
+  The app isn't notarized, so macOS refuses the first time: open *System Settings > Privacy &
+  Security*, scroll down and click *Open Anyway*. The first snip asks for *Screen Recording*
+  permission; allow it, then quit and reopen LocalOCR.
+
+The zips are portable: settings, history and models stay in the `data` folder next to the app.
+
+## Command line
+
+`localocr-cli.exe` on Windows (in the app's folder),
+`/Applications/LocalOCR.app/Contents/MacOS/LocalOCR` on macOS, `python run_localocr.py` from source.
+
+```
+localocr-cli scan.pdf                                   text to the terminal
+localocr-cli photos/ --out texts/                       one text file per picture
+localocr-cli form.jpg --engine claude --format markdown tables and headings kept
+localocr-cli book.pdf --pages 10-20 --join-lines        only some pages, line wrapping undone
+localocr-cli page.png --format json                     lines with positions and confidence
+localocr-cli --clipboard --copy                         clipboard picture in, text out
+```
+
+`--engine` takes `local`, `claude`, `codex`, `anthropic`, `openai`, `gemini`, `mistral` or `custom`.
+API keys come from the app's settings or the usual variables (`ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`). The exit code is 0 when everything was read,
+1 when something failed. The command line doesn't ask before sending many pages.
+
+## Privacy
+
+- With *This computer*, images are never sent anywhere. The self-test that every build has to pass
+  reads its samples with the network cut off. The app connects only to download a model or a web
+  address you asked for, or to an online engine you chose.
+- There is no account, no telemetry and no update check.
+- History keeps the recognised **text** (last 500 results) in a plain file on your computer, never
+  the images. Clear it in the History tab.
+- API keys are kept in Windows Credential Manager or the macOS Keychain.
+- Online engines get the page image and are bound by that provider's terms. The default Claude API
+  model, Claude Opus 5.6, requires 30-day data retention at Anthropic; if Anthropic's safety filter
+  declines a page, the request is retried on another Claude model.
+
+## Limits
+
+- Handwriting is hit and miss with the local models. Use an online engine for it.
+- Formulas and complicated tables: use an online engine with the Markdown format.
+- Password-protected PDFs have to be unlocked first.
+- It produces text, Markdown or JSON, not searchable PDFs.
+- Linux works from source (X11), without a tray icon.
+
+## From source
+
+```
+python -m pip install -r requirements.txt        # Python 3.12
+python run_localocr.py
+python -m pip install pytest reportlab && python -m pytest -q
+```
+
+MIT licensed. Bundled components: [THIRD_PARTY.md](THIRD_PARTY.md).

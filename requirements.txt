@@ -1,0 +1,26 @@
+rapidocr==3.10.1
+# macOS: 1.23.2 is the last onnxruntime with Intel wheels, 4.12 the last OpenCV that runs on macOS 13
+onnxruntime==1.30.0; sys_platform != "darwin"
+onnxruntime==1.23.2; sys_platform == "darwin"
+opencv-python-headless==4.12.0.88
+pillow
+pi-heif==1.4.0  # HEIC photos; unlike pillow-heif it carries no x265 (GPL)
+pypdfium2==5.16.1
+mss==10.2.0
+tkinterdnd2==0.7.0
+keyring==25.7.0
+pyperclip
+pynput==1.8.2
+anthropic==2.25.0
+certifi
+pystray==0.19.5; sys_platform == "win32"
+winrt-runtime==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Media.Ocr==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Storage.Streams==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Globalization==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Foundation==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==4!10.0.28000.3231; sys_platform == "win32"
+pyobjc-framework-Vision; sys_platform == "darwin"
+pyobjc-framework-Quartz; sys_platform == "darwin"
+pyobjc-framework-Cocoa; sys_platform == "darwin"
