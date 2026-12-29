@@ -106,7 +106,14 @@ The originals are only read, never moved or changed. If more documents arrive la
 
 It needs a language model that runs on your computer. Pick one in the tab and press *Download*, once:
 
-@TABLE@
+| Model | Download | |
+|---|---|---|
+| **Qwen3.5 4B** | 2.7 GB | Best: most careful about who did what to whom |
+| **Granite 4.2 3B** | 2.2 GB | Somewhat faster, misses more |
+| **Qwen3.5 2B** | 1.3 GB | For slow computers. Makes real mistakes, such as mixing up landlord and tenant |
+
+Count on up to a minute for a one-page document without a graphics card, and much less with one. You need
+about 4 GB of free memory. *Stop* and *Start* go on where it left off.
 
 Your own server works too (Ollama, LM Studio), as long as it runs on the same computer. On an Intel Mac
 that is the only way.
