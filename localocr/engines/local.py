@@ -1,32 +1,14 @@
-"""OCR on this computer: PP-OCRv6 through ONNX Runtime (nothing leaves the machine), or the
-reader built into the operating system (Apple Vision / Windows OCR).
-
-The Standard model is bundled with RapidOCR, so it works offline from the first launch. The
-others download once into data/models."""
+"""OCR on this computer: PP-OCR models through ONNX Runtime (nothing leaves the machine), or the
+reader built into the operating system (Apple Vision / Windows OCR). ``models`` says which there are."""
 import logging
 import math
-import os
-import sys
 import threading
 
-from .. import layout, paths
+from .. import layout, models
 from ..result import Line, Page
 from . import bands
 
 log = logging.getLogger(__name__)
-
-MODELS = {
-    "standard": {"label": "Standard (bundled, 50 languages)", "size": "small"},
-    "accurate": {"label": "Accurate (140 MB download, slower)", "size": "medium"},
-    "fast": {"label": "Fast (6 MB download, fewer languages)", "size": "tiny"},
-    "system": {"label": "Built into the system", "size": None},
-}
-if sys.platform == "darwin":
-    MODELS["system"]["label"] = "Apple Vision (built into macOS)"
-elif sys.platform == "win32":
-    MODELS["system"]["label"] = "Windows OCR (built into Windows)"
-else:
-    del MODELS["system"]
 
 # RapidOCR shrinks larger pages to this. Its default of 2000 misread 25 of 56 lines of 12-14 px text
 # on a 4K-wide screenshot; 3000 read all 56, and 4000 only took longer.
@@ -36,49 +18,27 @@ _engine = None
 _engine_name = None
 
 
-def _bundled_models():
-    import rapidocr
-
-    return os.path.join(os.path.dirname(rapidocr.__file__), "models")
-
-
-def _params(name):
-    from rapidocr import ModelType
-
-    size = MODELS[name]["size"]
-    params = {"Global.log_level": "error", "Global.max_side_len": MAX_SIDE, "Global.text_score": 0.5,
-              "Det.model_type": ModelType(size), "Rec.model_type": ModelType(size)}
-    if name != "standard":
-        params["Global.model_root_dir"] = paths.models_dir()
-        # The small upside-down check ships with the app; don't download it again.
-        params["Cls.model_path"] = os.path.join(_bundled_models(), "ch_ppocr_mobile_v2.0_cls_mobile.onnx")
-    return params
-
-
-def is_downloaded(name):
-    if name in ("standard", "system"):
-        return True
-    size = MODELS[name]["size"]
-    return all(os.path.exists(os.path.join(paths.models_dir(), "PP-OCRv6_%s_%s.onnx" % (part, size)))
-               for part in ("det", "rec"))
-
-
-def load(name="standard"):
-    """Load (downloading first if needed) and keep one engine."""
+def load(key="standard"):
+    """Load and keep one engine. The model has to be here already: this never downloads."""
     global _engine, _engine_name
-    if name not in MODELS:
-        name = "standard"
+    model = models.get(key)
+    if not model.installed:
+        raise models.ModelError("the %s model isn't downloaded" % model.title)
     with _lock:
-        if _engine is None or _engine_name != name:
+        if _engine is None or _engine_name != model.key:
             import onnxruntime
 
             onnxruntime.disable_telemetry_events()  # "on this computer" means nothing goes out
             onnxruntime.set_default_logger_severity(3)
             from rapidocr import RapidOCR
 
-            engine = RapidOCR(params=_params(name))
+            detector, reader = (models.path(f) for f in model.files)
+            # With all three paths given, RapidOCR has nothing left to download.
+            engine = RapidOCR(params={
+                "Global.log_level": "error", "Global.max_side_len": MAX_SIDE, "Global.text_score": 0.5,
+                "Det.model_path": detector, "Rec.model_path": reader, "Cls.model_path": models.path(models.TURNED)})
             engine._load_det_model(), engine._load_cls_model(), engine._load_rec_model()
-            _engine, _engine_name = engine, name
+            _engine, _engine_name = engine, model.key
         return _engine
 
 
@@ -129,27 +89,26 @@ def _turn_back(point, turns, width, height):
 
 def read(image, cfg):
     """PIL image -> Page."""
-    name = cfg.get("local_model", "standard")
-    if name not in MODELS:
-        name = "standard"
+    model, note = models.get(cfg.get("local_model")), ""
+    if not model.installed:
+        note = "The %s model isn't downloaded. Read with Standard instead." % model.title
+        model = models.get("standard")
     pieces = bands.split(image)
     lines, turns = [], 0
-    if name == "system":
+    if model.files is None:
         from . import system
 
-        label = system.NAME
         for top, band in pieces:
             lines += _shift(system.read_lines(band), top)
     else:
-        label = "PP-OCRv6 %s" % MODELS[name]["size"]
         for top, band in pieces:
-            found, turns = _read_ppocr(band, name, may_turn=len(pieces) == 1)
+            found, turns = _read_ppocr(band, model.key, may_turn=len(pieces) == 1)
             lines += _shift(found, top)
     layouts = {joined: layout.to_text(lines, joined) for joined in (False, True)}
     if turns:
         for line in lines:
             line.box = [_turn_back(p, turns, image.width, image.height) for p in line.box]
-    return Page(layouts[bool(cfg.get("join_lines"))], label, lines=lines, layouts=layouts)
+    return Page(layouts[bool(cfg.get("join_lines"))], model.title, lines=lines, layouts=layouts, note=note)
 
 
 def _shift(lines, top):

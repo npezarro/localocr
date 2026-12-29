@@ -7,19 +7,17 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import __version__, hotkeys, keystore, paths
-from .engines import api, local
+from . import __version__, hotkeys, keystore, paths, ui
+from .engines import api
 from .ui import px
 
 IS_MAC = sys.platform == "darwin"
-MUTED, BAD = "#6b6f78", "#c0392b"
 
 FORMATS = [("text", "Plain text"), ("markdown", "Markdown (tables and headings; online engines only)")]
 PDF_TEXT = [("auto", "Use the PDF's own text when it has some (exact and instant)"),
             ("ocr", "Always read the page as a picture")]
 AUTO_SAVE = [("off", "Off"), ("beside", "Next to the original file"), ("folder", "In the folder below")]
-CHOICES = {"format": FORMATS, "pdf_text": PDF_TEXT, "auto_save": AUTO_SAVE,
-           "local_model": [(k, v["label"]) for k, v in local.MODELS.items()]}
+CHOICES = {"format": FORMATS, "pdf_text": PDF_TEXT, "auto_save": AUTO_SAVE}
 NUMBERS = {"confirm_pages": ("Ask before sending", 0, 10000), "online_timeout": ("Time limit", 10, 900),
            "pdf_dpi": ("PDF detail", 72, 600), "history_limit": ("Keep in History", 1, 20000)}
 
@@ -36,7 +34,7 @@ class SettingsPanel:
         self.save_btn.pack(side="left")
         ttk.Button(footer, text="Revert", command=self.revert).pack(side="left", padx=px(6))
         self.dirty_var = tk.StringVar(value="All changes saved")
-        self.dirty_label = ttk.Label(footer, textvariable=self.dirty_var, foreground=MUTED)
+        self.dirty_label = ttk.Label(footer, textvariable=self.dirty_var, foreground=ui.MUTED)
         self.dirty_label.pack(side="left", padx=px(8))
         ttk.Button(footer, text="Quit LocalOCR", command=app.quit).pack(side="right")
 
@@ -91,8 +89,8 @@ class SettingsPanel:
         if note:
             self._note(frame, note)
 
-    def _note(self, frame, text, colour=MUTED):
-        ttk.Label(frame, text=text, foreground=colour, wraplength=px(500),
+    def _note(self, frame, text, colour=None):
+        ttk.Label(frame, text=text, foreground=colour or ui.MUTED, wraplength=px(500),
                   justify="left").grid(row=frame.next_row, column=1, sticky="w")
         frame.next_row += 1
 
@@ -138,13 +136,16 @@ class SettingsPanel:
         self._row(s, "Snip the screen", self._entry(s, "snip_hotkey"))
         self._row(s, "Read the clipboard", self._entry(s, "clip_hotkey"),
                   "Work in every app. For example alt+shift+s, ctrl+alt+r or f8. Blank turns one off.")
-        self._note(s, "", BAD)
+        self._note(s, "", ui.BAD)
         self.hotkey_note = s.winfo_children()[-1]
         self.hotkey_note.grid_remove()
 
         s = self._section("Reading on this computer")
-        self._row(s, "Model", self._combo(s, "local_model"),
-                  "Accurate and Fast download once, the first time they're used.")
+        f = ttk.Frame(s)
+        self.model_var = tk.StringVar()
+        ttk.Label(f, textvariable=self.model_var).pack(side="left", padx=(0, px(10)))
+        ttk.Button(f, text="Choose or download models\u2026", command=self.app.open_models).pack(side="left")
+        self._row(s, "Model", f)
 
         s = self._section("Reading online (optional)")
         f = ttk.Frame(s)
@@ -199,6 +200,16 @@ class SettingsPanel:
         self._note(s, "Kept in the system keychain." if keystore.backend_name() else
                    "No system keychain found: keys are kept unencrypted in secrets.json in the data folder.")
 
+        s = self._section("Updates")
+        f = ttk.Frame(s)
+        ttk.Button(f, text="Check for updates", command=lambda: self.app.check_updates(True)).pack(side="left")
+        self.update_var = tk.StringVar(value="You have LocalOCR %s." % __version__)
+        ttk.Label(f, textvariable=self.update_var).pack(side="left", padx=px(10))
+        self._row(s, "", f)
+        self._check(s, "update_check", "Also check by itself, once a day")
+        self._note(s, "Asks GitHub for the latest version number and sends nothing about you or your pages. "
+                      "Nothing is downloaded until you say so.")
+
         s = self._section("Your data")
         self._row(s, "Keep in History", self._number(s, "history_limit", 100),
                   "Results. Only the text is kept, never the images.")
@@ -216,12 +227,12 @@ class SettingsPanel:
         if not self._loading:
             self.dirty = True
             self.dirty_var.set("Unsaved changes")
-            self.dirty_label.configure(foreground="#b26a00")
+            self.dirty_label.configure(foreground=ui.AMBER)
 
     def _clean(self, text="All changes saved"):
         self.dirty = False
         self.dirty_var.set(text)
-        self.dirty_label.configure(foreground=MUTED)
+        self.dirty_label.configure(foreground=ui.MUTED)
 
     def load(self, cfg):
         self._loading = True

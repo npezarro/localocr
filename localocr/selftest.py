@@ -11,7 +11,7 @@ import platform
 import sys
 import traceback
 
-from . import __version__, config, inputs, output, paths, pipeline
+from . import __version__, config, inputs, models, output, paths, pipeline
 
 
 def sample(name):
@@ -63,7 +63,7 @@ def run(argv):
     if sys.stderr:
         faulthandler.dump_traceback_later(300, exit=True)  # CI: show where a hang is, then fail
     args = dict(zip(argv[::2], argv[1::2]))
-    model = args.get("--model", "standard")
+    model = args.get("--model", "standard")  # downloaded first, if it isn't here
     cfg = dict(config.DEFAULTS, local_model=model)
     result = {"version": __version__, "platform": platform.platform(), "machine": platform.machine(),
               "model": model, "data_dir": paths.data_dir(), "ok": False}
@@ -72,13 +72,11 @@ def run(argv):
             source = inputs.Source(name, "file", sample(name))
             return pipeline.read_source(source, dict(cfg, **extra))
 
-        if model in ("standard", "system"):  # the others download first
-            with _Offline() as net:
-                page = read("check.png")[0]
-                pdf = read("sample.pdf")
-            result["connections_while_reading"] = net.attempts
-        else:
-            page, pdf = read("check.png")[0], read("sample.pdf")
+        models.download(model)
+        with _Offline() as net:
+            page = read("check.png")[0]
+            pdf = read("sample.pdf")
+        result["connections_while_reading"] = net.attempts
         result["text"], result["seconds"] = page.text, round(page.seconds, 2)
         result["confidence"] = page.confidence
         result["error"] = page.error
@@ -87,7 +85,8 @@ def run(argv):
             "reads the picture": "4827" in page.text,
             "PDF text page": "stored in the PDF" in pdf[0].engine and "Invoice 1043" in pdf[0].text,
             "PDF scanned page": "stored" not in pdf[1].engine and "Delivery note" in pdf[1].text,
-            "stays offline": not result.get("connections_while_reading"),
+            "stays offline": not result["connections_while_reading"],
+            "used the model asked for": page.engine == models.get(model).title,
         }
 
         def clipboard():
@@ -201,10 +200,41 @@ def _smoke_script(app, result, shots):
     shot("setup")
     app.setup_dialog.win.destroy()
 
+    yield from _models_script(app, result, checks, shot)
     if sys.platform != "darwin":  # macOS uses its own snipping tool, which a script can't drive
         yield from _snip_script(app, result, checks, last_job, shot)
     app.pill.message("Copied 3 words")
     yield 0.3
+
+
+def _models_script(app, result, checks, shot):
+    """Download the smallest model for real, compare it with the others, switch to it, delete it."""
+    app.open_models()
+    window = app.models_window
+    window.tree.selection_set("fast")
+    yield 0.3
+    window.act()
+    for _ in range(300):
+        yield 0.2
+        if not window.waiting:
+            break
+    checks["downloads a model"] = models.get("fast").installed
+    result["models"] = {"download": window.said.get()}
+    window.compare()
+    for _ in range(300):
+        yield 0.2
+        if not window.trying:
+            break
+    result["models"]["read"] = {k: [p.text, round(p.seconds, 2)] for k, p in window.results.items()}
+    checks["compares models"] = (set(window.results) == {m.key for m in models.installed()}
+                                 and all("4827" in p.text for p in window.results.values()))
+    shot("models")
+    window.act()
+    checks["switches model"] = app.cfg["local_model"] == "fast" and app.model_var.get() == "Fast"
+    app.use_model("standard")
+    window.close()
+    models.remove("fast")
+    checks["removes a model"] = not models.get("fast").installed
 
 
 def _snip_script(app, result, checks, last_job, shot):

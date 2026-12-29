@@ -5,12 +5,16 @@ web address). ``pages(source)`` yields its pages lazily, so a 400-page PDF never
 memory at once."""
 import io
 import os
+import re
+import statistics
 import threading
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
 from PIL import Image, ImageOps, UnidentifiedImageError
+
+from . import joining
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".webp", ".bmp", ".dib", ".gif", ".tif", ".tiff",
               ".heic", ".heif", ".avif", ".ico", ".ppm", ".pgm", ".pbm", ".jp2"}
@@ -42,6 +46,7 @@ class PageImage:
     total: int
     image: Image.Image = None  # None when ``text`` is all we need
     text: str = None  # the page's own text (PDFs), when it's good enough to use as is
+    joined: str = None  # the same with wrapped lines joined
 
 
 def is_url(text):
@@ -271,7 +276,7 @@ def _pdf_pages(source, data, dpi, pdf_text, page_range):
                 try:
                     text = _own_text(page) if pdf_text == "auto" else None
                     if text is not None:
-                        out = PageImage(n + 1, total, None, text)
+                        out = PageImage(n + 1, total, None, text, _own_text_joined(page, text))
                     else:
                         # Never render past ~40 megapixels (posters, plans).
                         w, h = page.get_size()
@@ -310,6 +315,37 @@ def _own_text(page):
     if covered > 0.5 * w * h:
         return None
     return text.replace("\ufffe", "").strip()
+
+
+def _own_text_joined(page, text):
+    """The same text with wrapped lines joined, using where each line sits on the page."""
+    textpage = page.get_textpage()
+    try:
+        chars = textpage.get_text_range()
+        same = chars.replace("\r\n", "\n").replace("\r", "\n").replace("\ufffe", "").strip() == text
+        if not same or len(chars) != textpage.count_chars():  # positions wouldn't match the text
+            return joining.join_plain(text)
+        blocks, last = [], None
+        for match in re.finditer(r"[^\r\n]+", chars):
+            line = match.group().replace("\ufffe", "").strip()
+            if not line:
+                continue
+            boxes = [textpage.get_charbox(match.start() + n, loose=True)
+                     for n, c in enumerate(match.group()) if not c.isspace() and c != "\ufffe"]
+            h = statistics.median(b[3] - b[1] for b in boxes) or 1.0
+            spaces = [b[0] - a[2] for a, b in zip(boxes, boxes[1:]) if b[0] - a[2] > 0.1 * h]
+            row = joining.Row(line, min(b[0] for b in boxes), max(b[2] for b in boxes), h,
+                              joining.wide_gaps(spaces, h))
+            top, bottom = -max(b[3] for b in boxes), -min(b[1] for b in boxes)  # PDF pages count upwards
+            if last is None or top < last - h:  # higher up again: the next column
+                blocks.append(([], [], []))
+            for values, value in zip(blocks[-1], (row, top, bottom)):
+                values.append(value)
+            last = top
+    finally:
+        textpage.close()
+    return joining.join([(rows, joining.gaps_to_breaks(tops, bottoms, [r.h for r in rows]))
+                         for rows, tops, bottoms in blocks])
 
 
 # ---------------------------------------------------------------------- web + clipboard

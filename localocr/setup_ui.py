@@ -8,15 +8,15 @@ import tkinter as tk
 import webbrowser
 from tkinter import ttk
 
-from . import keystore, paths
+from . import keystore, paths, ui
 from .engines import api, subscription
 from .ui import px
 
-MUTED, OK, BAD = "#6b6f78", "#2e8b57", "#c0392b"
 EXPECT = "4827"  # printed in samples/check.png
 
 CHOICES = [
-    ("local", "On this computer", "Free, private and offline. Good for clean text in 50 languages."),
+    ("local", "On this computer", "Free, private and offline. Several models to choose from: pick or download them at the "
+                                  "top right of the window."),
     ("claude", "Claude subscription", "Uses your Claude Pro/Max plan through Claude Code. Better on handwriting, "
                                       "photos and complex pages."),
     ("codex", "ChatGPT subscription", "Uses your ChatGPT plan through the Codex CLI."),
@@ -61,9 +61,9 @@ class SetupDialog:
         body = ttk.Frame(win, padding=px(16))
         body.pack(fill="both", expand=True)
         if reason:
-            ttk.Label(body, text=reason, foreground=BAD, wraplength=px(540), justify="left").pack(
+            ttk.Label(body, text=reason, foreground=ui.BAD, wraplength=px(540), justify="left").pack(
                 anchor="w", pady=(0, px(8)))
-        ttk.Label(body, wraplength=px(540), justify="left", foreground=MUTED,
+        ttk.Label(body, wraplength=px(540), justify="left", foreground=ui.MUTED,
                   text="LocalOCR reads on this computer unless you choose otherwise. The other options send each "
                        "image to the service you pick.").pack(anchor="w", pady=(0, px(8)))
         self.choice = tk.StringVar(value=preselect or choice_id(app.cfg))
@@ -72,7 +72,7 @@ class SetupDialog:
                 anchor="w", pady=1)
         # Only the chosen option's note: all eight made the window taller than a 1080p screen at 150 %.
         self.note = tk.StringVar()
-        ttk.Label(body, textvariable=self.note, foreground=MUTED, wraplength=px(540), justify="left").pack(
+        ttk.Label(body, textvariable=self.note, foreground=ui.MUTED, wraplength=px(540), justify="left").pack(
             anchor="w", pady=(px(6), 0))
 
         self.fields = ttk.Frame(body)
@@ -90,7 +90,7 @@ class SetupDialog:
         self.check_btn.pack(anchor="w", pady=(px(8), px(4)))
         self.status = tk.Text(body, height=5, width=70, wrap="word", relief="flat", padx=6, pady=4,
                               font="TkDefaultFont", background=background, highlightthickness=0, state="disabled")
-        for tag, colour in (("ok", OK), ("bad", BAD), ("muted", MUTED)):
+        for tag, colour in (("ok", ui.GREEN), ("bad", ui.BAD), ("muted", ui.MUTED)):
             self.status.tag_configure(tag, foreground=colour)
         self.status.pack(fill="x")
         self.actions = ttk.Frame(body)

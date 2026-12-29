@@ -44,6 +44,10 @@ def main(argv=None):
         from .selftest import run
 
         return run(argv[1:])
+    if argv[:1] == ["--update-now"] and len(argv) == 2:
+        from .update import run as update_now
+
+        return update_now(argv[1])
     smoke = argv[1] if argv[:1] == ["--smoke-ui"] and len(argv) > 1 else None
     if argv and not smoke and not _is_window_exe():
         for stream in (sys.stdout, sys.stderr):  # a redirected Windows console defaults to a legacy code page

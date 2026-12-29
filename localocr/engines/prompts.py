@@ -19,19 +19,15 @@ _RULES = (
     "- Reply with the transcription only: no introduction, no comments, no code fence around it.")
 
 _FORMATS = {
-    "text": "- Plain text, no Markdown. Keep the line breaks as they appear%s. Leave a blank line between "
+    "text": "- Plain text, no Markdown. Keep the line breaks as they appear. Leave a blank line between "
             "paragraphs. Put each table row on one line with a tab between cells.",
     "markdown": "- Format as Markdown: headings, lists, bold and italics as they appear, tables as Markdown "
                 "tables, formulas as LaTeX between dollar signs. Join lines that are only wrapped.",
 }
-_JOIN = ", except that lines which are only wrapped inside a paragraph are joined into one"
 
 
 def user_prompt(cfg):
-    fmt = cfg.get("format", "text")
-    detail = _FORMATS["markdown"] if fmt == "markdown" else _FORMATS["text"] % (
-        _JOIN if cfg.get("join_lines") else "")
-    return _RULES % detail
+    return _RULES % _FORMATS["markdown" if cfg.get("format") == "markdown" else "text"]
 
 
 def clean(text):

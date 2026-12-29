@@ -37,6 +37,10 @@ RestartApplications=no
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"
 Name: "autostart"; Description: "Start LocalOCR when I sign in to Windows"; GroupDescription: "Startup:"; Flags: unchecked
 
+; An update replaces the program files completely, so nothing from the old version lingers.
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "data\*"
 
@@ -50,6 +54,14 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\LocalOCR.exe"; Description: "Launch LocalOCR"; Flags: nowait postinstall skipifsilent
+; In-app updates run this installer with /SILENT /RELAUNCH=1: start the new version afterwards.
+Filename: "{app}\LocalOCR.exe"; Flags: nowait; Check: ShouldRelaunch
 
 [UninstallRun]
 Filename: "{cmd}"; Parameters: "/c taskkill /IM LocalOCR.exe /F"; Flags: runhidden; RunOnceId: "StopLocalOCR"
+
+[Code]
+function ShouldRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;

@@ -6,7 +6,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import inputs, keystore
+from . import inputs, joining, keystore, models
 from .engines import api, bands, local, subscription
 from .result import Page
 
@@ -32,8 +32,7 @@ def engine_label(cfg):
         return "ChatGPT subscription"
     if engine == "api":
         return "%s (%s)" % (api.PROVIDERS[cfg["api_provider"]]["label"].split(" (")[0], api.model_name(cfg))
-    return "this computer (%s)" % local.MODELS.get(cfg.get("local_model"), local.MODELS["standard"])["label"].split(
-        " (")[0]
+    return "this computer (%s)" % models.get(cfg.get("local_model")).title
 
 
 def _read_online(image, cfg, get_key):
@@ -48,7 +47,17 @@ def _read_online(image, cfg, get_key):
         label = "%s: %s" % (cfg["api_provider"], api.model_name(cfg))
     else:
         label = {"claude": "Claude subscription", "codex": "ChatGPT subscription"}[engine]
-    return Page("\n".join(t for t in texts if t), label, format=cfg.get("format", "text"))
+    text = "\n".join(t for t in texts if t)
+    if cfg.get("format", "text") == "markdown":  # already asked for without wrapping
+        return Page(text, label, format="markdown")
+    return _both_ways(Page(text, label), joining.join_plain(text), cfg)
+
+
+def _both_ways(page, joined, cfg):
+    """Keep the text with and without wrapped lines joined, so the choice can change later."""
+    page.layouts = {False: page.text, True: joined}
+    page.relayout(cfg.get("join_lines"))
+    return page
 
 
 def read_image(image, cfg, get_key=keystore.get):
@@ -64,15 +73,15 @@ def read_image(image, cfg, get_key=keystore.get):
             if not cfg.get("fallback_local", True):
                 raise
             page = local.read(image, cfg)
-            page.note = "%s failed (%s). Read on this computer instead." % (
-                engine_label(cfg), str(exc)[:160].rstrip("."))
+            page.note = ("%s failed (%s). Read on this computer instead. %s" % (
+                engine_label(cfg), str(exc)[:160].rstrip("."), page.note)).strip()
     page.seconds = time.monotonic() - started
     return page
 
 
 def _read_page(item, cfg, get_key):
     if item.text is not None:
-        return Page(item.text, "text stored in the PDF", item.number)
+        return _both_ways(Page(item.text, "text stored in the PDF", item.number), item.joined, cfg)
     try:
         page = read_image(item.image, cfg, get_key)
     except Exception as exc:

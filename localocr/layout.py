@@ -5,6 +5,9 @@ import math
 import statistics
 from dataclasses import dataclass
 
+from . import joining
+from .joining import is_cjk, width
+
 
 @dataclass
 class Item:
@@ -18,16 +21,6 @@ class Item:
     @property
     def cy(self):
         return (self.y0 + self.y1) / 2
-
-
-def _is_cjk(ch):
-    return "\u3040" <= ch <= "\u30ff" or "\u3400" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff" \
-        or "\uff00" <= ch <= "\uffef" or "\u3000" <= ch <= "\u303f"
-
-
-def _width(text):
-    """Length in Latin-letter widths (a CJK character is about two)."""
-    return sum(2 if _is_cjk(c) else 1 for c in text)
 
 
 def to_items(lines):
@@ -65,7 +58,7 @@ def _is_prose_column(items):
     """Columns of running text have several longish lines; table columns have short cells."""
     if len(items) < 4:
         return False
-    widths = sorted(_width(i.text) for i in items)
+    widths = sorted(width(i.text) for i in items)
     return widths[len(widths) // 2] >= 18
 
 
@@ -191,71 +184,42 @@ def _row_text(row):
         gap, h = item.x0 - prev.x1, min(prev.h, item.h)
         if gap > 1.5 * h:
             text += "\t"
-        elif not (_is_cjk(text[-1]) and _is_cjk(item.text[0])):
+        elif not (is_cjk(text[-1]) and is_cjk(item.text[0])):
             text += " "
         text += item.text
     return text
 
 
-_BULLETS = ("\u2022", "\u25e6", "\u25aa", "\u2023", "\u00b7", "- ", "* ", "\u2013 ", "\u2014 ")
-
-
-def _starts_item(text):
-    head = text.split(" ", 1)[0]
-    return text.startswith(_BULLETS) or (len(head) <= 4 and head[-1:] in ".)" and head[:-1].isalnum()
-                                         and not head[:-1].isalpha()) or (len(head) == 2 and head[1] == ")")
-
-
-def _wraps(rs, breaks):
-    """For each row but the last: was it cut only because the next word didn't fit?"""
-    out, start = [], 0
-    for end in [n + 1 for n, b in enumerate(breaks) if b] + [len(rs)]:
-        paragraph = rs[start:end]
-        right = max(i.x1 for r in paragraph for i in r)
-        prose = statistics.median(sum(_width(i.text) for i in r) for r in paragraph) >= 18
-        for row, following in zip(paragraph, paragraph[1:]):
-            item = following[0]
-            word = item.text[:1] if _is_cjk(item.text[0]) else item.text.split()[0]
-            needed = (item.x1 - item.x0) * (_width(word) + 1) / _width(item.text)
-            out.append(prose and max(i.x1 for i in row) + needed > right)
-        out.append(False)  # the paragraph break itself
-        start = end
-    return out[:-1]
-
-
-def _block_text(items, join_lines):
+def _block_text(items):
     rs = rows(items)
     if not rs:
         return ""
-    tops = [min(i.y0 for i in r) for r in rs]
-    bottoms = [max(i.y1 for i in r) for r in rs]
-    heights = [statistics.median(i.h for i in r) for r in rs]
-    gaps = [tops[n + 1] - bottoms[n] for n in range(len(rs) - 1)]
-    h = statistics.median(heights)
-    typical = statistics.median(gaps) if gaps else 0.0
-    breaks = [gap > max(typical + 0.6 * h, 0.9 * h) for gap in gaps]
+    breaks = _breaks(rs)
     table = _table_texts(rs)
-    wraps = _wraps(rs, breaks) if join_lines else [False] * len(gaps)
     out = table.get(0) or _row_text(rs[0])
     for n, row in enumerate(rs[1:]):
-        text = table.get(n + 1) or _row_text(row)
-        if breaks[n]:
-            out += "\n\n" + text
-            continue
-        wrapped = (wraps[n] and "\t" not in text and "\t" not in out.rsplit("\n", 1)[-1]
-                   and abs(heights[n + 1] - heights[n]) < 0.35 * h and not _starts_item(text))
-        if not wrapped:
-            out += "\n" + text
-        elif out[-1:] == "-" and out[-2:-1].isalpha() and text[:1].islower():
-            out = out[:-1] + text
-        elif _is_cjk(out[-1]) and _is_cjk(text[0]):
-            out += text
-        else:
-            out += " " + text
+        out += ("\n\n" if breaks[n] else "\n") + (table.get(n + 1) or _row_text(row))
     return out
 
 
+def _breaks(rs):
+    return joining.gaps_to_breaks([min(i.y0 for i in r) for r in rs], [max(i.y1 for i in r) for r in rs],
+                                  [statistics.median(i.h for i in r) for r in rs])
+
+
+def _joined_text(blocks):
+    out = []
+    for block in blocks:
+        rs = rows(block)
+        table = _table_texts(rs)
+        texts = [table.get(n) or _row_text(row) for n, row in enumerate(rs)]
+        out.append(([joining.Row(text, row[0].x0, max(i.x1 for i in row), statistics.median(i.h for i in row),
+                                 "\t" in text) for text, row in zip(texts, rs)], _breaks(rs)))
+    return joining.join(out)
+
+
 def to_text(lines, join_lines=False):
-    items = to_items(lines)
-    blocks = [_block_text(b, join_lines) for b in _split(items) if b]
-    return "\n\n".join(b for b in blocks if b)
+    blocks = [b for b in _split(to_items(lines)) if b]
+    if join_lines:
+        return _joined_text(blocks)
+    return "\n\n".join(t for t in map(_block_text, blocks) if t)

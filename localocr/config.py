@@ -24,6 +24,9 @@ DEFAULTS = {
     "confirm_pages": 25,  # ask before sending more pages than this to an online engine (0 = never)
     "verified": [],  # online engines whose setup check passed on this computer
     "setup_seen": False,
+    "update_check": False,  # True = ask GitHub for the latest version number once a day
+    "last_update_check": 0,
+    "updating_to": "",  # set while an update is being installed
     # Output
     "format": "text",  # "text" or "markdown" (tables and headings; online engines only)
     "join_lines": False,  # True = undo line wrapping inside paragraphs

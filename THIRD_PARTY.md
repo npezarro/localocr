@@ -29,6 +29,8 @@ components, each under its own license:
 The LGPL components are included unmodified as separate files inside the app folder and can be
 replaced by the user.
 
-Downloaded on request (not bundled): the PP-OCRv6 tiny and medium models (Apache-2.0).
+Downloaded on request (not bundled): other PP-OCRv5 and PP-OCRv6 models by PaddlePaddle, converted to
+ONNX by RapidAI (Apache-2.0). They are attached unchanged, with the license, to this project's
+`models-1` release.
 
 The files in `samples/` are made up and drawn by `scripts/make_assets.py`.

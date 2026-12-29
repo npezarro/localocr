@@ -168,6 +168,41 @@ jobs:
           if (Test-Path $app) { Write-Error "uninstall left $app"; exit 1 }
           Write-Host "install -> selftest -> uninstall OK"
 
+      - name: Test in-app updates (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $server = Start-Process python -ArgumentList "scripts/fake_release.py","8765","." -PassThru
+          Start-Sleep -Seconds 3
+          $env:LOCALOCR_PRETEND_VERSION = "0.0.1"
+          $env:LOCALOCR_UPDATE_API = "http://127.0.0.1:8765/latest.json"
+          function Test-Update($root, $data, $name) {
+            "old" | Set-Content "$root\_internal\stale.txt"
+            New-Item -ItemType Directory -Force $data | Out-Null
+            "mine" | Set-Content "$data\keep.txt"; "mine" | Set-Content "$root\mine.txt"
+            $p = Start-Process -FilePath "$root\LocalOCR.exe" -ArgumentList "--update-now","$PWD\results\$name.json" -PassThru
+            $p.WaitForExit()
+            Get-Content "results\$name.json"
+            for ($i = 0; $i -lt 90; $i++) {
+              Start-Sleep -Seconds 1
+              if ((Get-Process LocalOCR -ErrorAction SilentlyContinue) -and -not (Test-Path "$root\_internal\stale.txt") -and -not (Test-Path "$root\_internal.old")) { break }
+            }
+            if ($i -ge 90) { Get-ChildItem $root; Write-Error "$name didn't update and restart"; exit 1 }
+            foreach ($f in "$data\keep.txt", "$root\mine.txt") { if (-not (Test-Path $f)) { Write-Error "$name lost $f"; exit 1 } }
+            Start-Sleep -Seconds 5
+            Stop-Process -Name LocalOCR -Force
+            $text = & "$root\localocr-cli.exe" samples\check.png | Out-String
+            if ($text -notmatch "4827") { Write-Error "$name can't read after the update"; exit 1 }
+            Write-Host "$name updated after $i s"
+          }
+          Expand-Archive "${{ matrix.artifact }}.zip" -DestinationPath "to update"
+          Test-Update (Resolve-Path "to update\LocalOCR").Path (Resolve-Path "to update\LocalOCR\data").Path "update-portable"
+          Start-Process -FilePath .\LocalOCR-Setup-x64.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          Test-Update (Join-Path $env:LOCALAPPDATA "Programs\LocalOCR") (Join-Path $env:LOCALAPPDATA "LocalOCR") "update-installed"
+          Stop-Process -Id $server.Id -Force
+          exit 0
+
       # ---------------- macOS: portable zip + dmg ----------------
       - name: Package (macOS)
         if: runner.os == 'macOS'
@@ -203,6 +238,8 @@ jobs:
           app=unzipped/LocalOCR/LocalOCR.app/Contents/MacOS/LocalOCR
           "$app" --selftest --out "$PWD/results/selftest.json"
           python -c "import json,os,sys; d=json.load(open('results/selftest.json'))['data_dir']; sys.exit(0 if os.path.realpath(d)==os.path.realpath('unzipped/LocalOCR/data') else 'zip not portable: '+d)"
+          # One Mac in dark mode, one in light, so the screenshots show both.
+          if [ "${{ matrix.name }}" = macos-arm64 ]; then defaults write -g AppleInterfaceStyle Dark; fi
           "$app" --smoke-ui "$PWD/results/smoke.json"
           grep -q '"ok": true' results/smoke.json
           "$app" samples/check.png | grep 4827
@@ -228,6 +265,28 @@ jobs:
           codesign --verify --deep /tmp/LocalOCR.app
           /tmp/LocalOCR.app/Contents/MacOS/LocalOCR --selftest --out "$PWD/results/installed.json" > /dev/null || { cat results/installed.json; exit 1; }
           python -c "import json,os,sys; d=json.load(open('results/installed.json'))['data_dir']; sys.exit(0 if d==os.path.expanduser('~/Library/Application Support/LocalOCR') else 'installed app should use Application Support, got '+d)"
+
+      - name: Test in-app updates (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          python scripts/fake_release.py 8765 . & sleep 3
+          ditto -x -k "${{ matrix.artifact }}.zip" "to update"
+          root="$PWD/to update/LocalOCR"; app="$root/LocalOCR.app"
+          touch "$app/Contents/Resources/stale.txt"; echo mine > "$root/data/keep.txt"
+          LOCALOCR_PRETEND_VERSION=0.0.1 LOCALOCR_UPDATE_API=http://127.0.0.1:8765/latest.json \
+            "$app/Contents/MacOS/LocalOCR" --update-now "$PWD/results/update.json"
+          cat results/update.json
+          for i in $(seq 60); do
+            sleep 1
+            if [ ! -e "$app/Contents/Resources/stale.txt" ] && [ ! -e "$app.old" ] && pgrep -f "to update/LocalOCR/LocalOCR.app" >/dev/null; then break; fi
+          done
+          [ "$i" -lt 60 ] || { ls -la "$root"; echo "didn't update and restart"; exit 1; }
+          sleep 5; pkill -f "to update/LocalOCR/LocalOCR.app" || true; kill %1
+          codesign --verify --deep "$app"
+          test -f "$root/data/keep.txt"
+          "$app/Contents/MacOS/LocalOCR" samples/check.png | grep 4827
+          echo "updated after $i s"
 
       # The system's own reader. Windows Server runners may have no OCR language installed, so this
       # reports instead of failing the build; read results/system.json.

@@ -29,6 +29,10 @@ pictures.
 Columns are read one after the other, table cells stay on their row separated by tabs (paste them
 into a spreadsheet), and pages that are sideways, upside down or slightly tilted are straightened.
 
+*Join wrapped lines* turns wrapped text back into paragraphs. Lists, numbered clauses, headings, tables
+and addresses keep their lines. You can switch it on or off after reading; everything in the list
+follows.
+
 ## Who does the reading
 
 Pick it at the top right of the window. The line below it always says whether images leave your
@@ -45,8 +49,35 @@ computer. Anything online is switched on only after it has read a test picture c
 If an online engine fails (no connection, usage limit), the page is read on this computer instead
 and the result says so. You can turn that off. Before more than 25 pages go online it asks first.
 
-On this computer there are three models, in Settings: **Standard** (bundled), **Fast** (6 MB
-download) and **Accurate** (140 MB download, slower), plus the reader built into macOS or Windows.
+### Models on this computer
+
+Pick one next to *Read with*. Standard comes with the app; *More models...* downloads others with one
+click and removes them again.
+
+| Model | Download | Good for |
+|---|---|---|
+| **Standard** | included | Most pages. 50 languages |
+| **Accurate** | 139 MB | Small, faint or messy print. Much slower |
+| **English** | 8 MB | Printed English. No stray accents |
+| **Fast** | 6 MB | Clean pages, in half the time |
+| **Korean** | 13 MB | Korean and English |
+| **Russian, Ukrainian** | 8 MB | Russian, Ukrainian, Belarusian and English |
+| **Cyrillic** | 8 MB | Bulgarian, Serbian, Mongolian, Kazakh and others |
+| **Greek** | 8 MB | Greek and English |
+| **Thai** | 8 MB | Thai and English |
+| **Hindi** | 8 MB | Hindi, Marathi, Nepali and others in Devanagari |
+| **Tamil** | 8 MB | Tamil and English |
+| **Telugu** | 8 MB | Telugu and English |
+| **Built into Windows or macOS** | nothing to download | the system's own reader |
+
+Which one is best depends on your pages, so try them: read a page, open *More models...* and press
+*Compare*. Every model you have reads the same page, and the words that differ are marked. *Read again
+with* does the same for a whole document.
+
+Models come from [this project's releases](https://github.com/npezarro/localocr/releases/tag/models-1)
+and are checked on arrival. Reading never downloads anything, so once you have the models you want you
+can disconnect. For a computer that is never online, copy the files from that page into the *Models
+folder*.
 
 For Ollama: `ollama pull glm-ocr`, then choose *Your own server*. Nothing else to fill in.
 Tested on a computer without a graphics card, it read plain text correctly but left out one column of
@@ -67,6 +98,12 @@ Download from [Releases](https://github.com/npezarro/localocr/releases/latest):
 
 The zips are portable: settings, history and models stay in the `data` folder next to the app.
 
+**Updates:** *Check for updates* is in Settings (on Windows also in the menu of the tray icon). It shows
+what's new, and if you agree it downloads the right file, checks it and restarts the new version.
+Settings, history and models are kept. Version 0.1.0 can't do this yet, so update that one by hand: run
+the new installer, or unzip the new version and move your `data` folder into it. On a Mac, macOS may
+ask for Screen Recording permission again after an update.
+
 ## Command line
 
 `localocr-cli.exe` on Windows (in the app's folder),
@@ -79,6 +116,8 @@ localocr-cli form.jpg --engine claude --format markdown tables and headings kept
 localocr-cli book.pdf --pages 10-20 --join-lines        only some pages, line wrapping undone
 localocr-cli page.png --format json                     lines with positions and confidence
 localocr-cli --clipboard --copy                         clipboard picture in, text out
+localocr-cli --list-models                              the models for this computer
+localocr-cli --get-model english                        download one (then: --model english)
 ```
 
 `--engine` takes `local`, `claude`, `codex`, `anthropic`, `openai`, `gemini`, `mistral` or `custom`.
@@ -89,9 +128,10 @@ API keys come from the app's settings or the usual variables (`ANTHROPIC_API_KEY
 ## Privacy
 
 - With *This computer*, images are never sent anywhere. The self-test that every build has to pass
-  reads its samples with the network cut off. The app connects only to download a model or a web
-  address you asked for, or to an online engine you chose.
-- There is no account, no telemetry and no update check.
+  reads its samples with the network cut off. The app connects only to download a model from GitHub or
+  a web address when you ask for it, or to an online engine you chose.
+- There is no account and no telemetry. It looks for updates only when you press *Check for updates*,
+  unless you switch on the daily check in Settings.
 - History keeps the recognised **text** (last 500 results) in a plain file on your computer, never
   the images. Clear it in the History tab.
 - API keys are kept in Windows Credential Manager or the macOS Keychain.

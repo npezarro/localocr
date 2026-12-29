@@ -3,8 +3,8 @@ import argparse
 import os
 import sys
 
-from . import __version__, config, inputs, keystore, output, pipeline
-from .engines import api, local
+from . import __version__, config, inputs, keystore, models, output, pipeline
+from .engines import api
 from .result import join_pages
 
 ENGINES = ["local", "claude", "codex"] + list(api.PROVIDERS)
@@ -21,7 +21,9 @@ def parser():
     p.add_argument("--screen", action="store_true", help="read the whole screen")
     p.add_argument("-e", "--engine", choices=ENGINES,
                    help="local = on this computer; claude / codex = your subscription; the rest use an API key")
-    p.add_argument("-m", "--model", help="model for the chosen engine (local: %s)" % ", ".join(local.MODELS))
+    p.add_argument("-m", "--model", help="model for the chosen engine (local: see --list-models)")
+    p.add_argument("--list-models", action="store_true", help="show the models that read on this computer")
+    p.add_argument("--get-model", metavar="MODEL", help="download one of them (reading never downloads anything)")
     p.add_argument("--base-url", help="server address for --engine custom, e.g. http://localhost:11434/v1")
     p.add_argument("-f", "--format", choices=["text", "markdown", "json"], help="output format")
     p.add_argument("-o", "--out", help="output file, or a folder (one file per input)")
@@ -48,8 +50,10 @@ def settings(args):
         cfg["custom_base_url"] = args.base_url
     if args.model:
         key = {"local": "local_model", "claude": "claude_model", "codex": "codex_model", "api": "api_model"}
-        if cfg["engine"] == "local" and args.model not in local.MODELS:
-            raise SystemExit("localocr: unknown local model %r (choose from %s)" % (args.model, ", ".join(local.MODELS)))
+        if cfg["engine"] == "local":
+            known_model(args.model)
+            if not models.get(args.model).installed:
+                raise SystemExit("localocr: %s isn't downloaded; run: localocr --get-model %s" % (args.model, args.model))
         cfg[key[cfg["engine"]]] = args.model
     if args.format:
         cfg["format"] = "text" if args.format == "json" else args.format
@@ -62,6 +66,29 @@ def settings(args):
     return cfg
 
 
+def known_model(key):
+    if key not in models.MODELS:
+        raise SystemExit("localocr: unknown local model %r (choose from %s)" % (key, ", ".join(models.MODELS)))
+
+
+def list_models():
+    for m in models.CATALOGUE:
+        print("%-12s %-22s %-18s %s" % (m.key, m.title, "ready" if m.installed else
+                                        "download, " + models.megabytes(m.bytes), m.about))
+    return 0
+
+
+def get_model(key, say):
+    known_model(key)
+    try:
+        models.download(key)
+    except models.ModelError as exc:
+        say(str(exc))
+        return 1
+    say("%s is ready" % key)
+    return 0
+
+
 def env_key(name):
     """A saved key, else the provider's usual environment variable (ANTHROPIC_API_KEY...)."""
     return keystore.get(name) or os.environ.get(name.upper(), "")
@@ -69,6 +96,10 @@ def env_key(name):
 
 def main(argv):
     args = parser().parse_args(argv)
+    if args.list_models:
+        return list_models()
+    if args.get_model:
+        return get_model(args.get_model, lambda text: print("localocr: " + text, file=sys.stderr))
     cfg = settings(args)
     fmt = args.format or cfg["format"]
 

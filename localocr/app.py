@@ -7,14 +7,17 @@ import queue
 import socket
 import sys
 import threading
+import time
 import tkinter as tk
+import webbrowser
 from datetime import datetime
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from . import (__version__, config, hotkeys, inputs, monitors, output, paths, pipeline, platform_fix, screen, ui,
-               watch)
+from . import (__version__, config, hotkeys, inputs, models, monitors, output, paths, pipeline, platform_fix, screen,
+               ui, update, watch)
 from .engines import api, local
 from .history import History
+from .models_ui import ModelsWindow
 from .pill import Pill
 from .result import join_pages
 from .settings_ui import SettingsPanel
@@ -25,8 +28,8 @@ log = logging.getLogger(__name__)
 IS_MAC = sys.platform == "darwin"
 IS_WIN = sys.platform == "win32"
 PORT = 47223  # loopback only: a second launch hands its files to the running copy
-MUTED, GREEN, AMBER = "#6b6f78", "#2e8b57", "#b26a00"
 MAX_JOBS = 200
+MORE_MODELS = "More models\u2026"
 
 ENGINE_NAMES = [("local", "This computer"), ("claude", "Claude subscription"), ("codex", "ChatGPT subscription")] + [
     (name, p["label"].split(" (")[0]) for name, p in api.PROVIDERS.items()]
@@ -64,13 +67,13 @@ class App:
         self.jobs = {}
         self.shown = None  # id of the job in the text box
         self.snipping = False
-        self.setup_dialog = self.tray = None
+        self.setup_dialog = self.models_window = self.tray = None
 
         platform_fix.windows_dpi_aware()
         self.root, self.can_drop = _make_root()
         self.root.title("LocalOCR")
         ui.init(self.root)
-        left, top, width, height = monitors.active_work_area(self.root)
+        left, top, width, height = self.work_area()
         w, h = min(px(900), width - 20), min(px(660), height - px(50))  # room for the title bar
         self.root.geometry("%dx%d+%d+%d" % (w, h, left + (width - w) // 2, top + max(0, (height - h - px(40)) // 2)))
         self.root.minsize(min(w, px(640)), min(h, px(460)))
@@ -93,6 +96,8 @@ class App:
             self.add(files)
         elif not self.cfg["setup_seen"]:
             self.root.after(900, self.open_setup)
+        self._after_update()
+        self.root.after(5000, self._daily_update_check)
 
     # ------------------------------------------------------------------ window
     def _build(self):
@@ -112,18 +117,24 @@ class App:
                                    background=style.lookup("TFrame", "background") or None)
         dot.pack(side="left")
         self._dot = dot.create_oval(px(2), px(2), px(12), px(12), fill="#3cb371", outline="")
-        self.status_var = tk.StringVar(value="Ready")
-        ttk.Label(top, textvariable=self.status_var, font=("TkDefaultFont", 11, "bold")).pack(side="left", padx=px(8))
-        self.engine_var = tk.StringVar()
-        self.engine_box = ttk.Combobox(top, textvariable=self.engine_var, state="readonly", width=24,
+        # Packed before the status, so a long message is cut off rather than hiding the choices.
+        self.model_var, self.engine_var = tk.StringVar(), tk.StringVar()
+        self.model_box = ttk.Combobox(top, textvariable=self.model_var, state="readonly", width=16,
+                                      postcommand=self._list_models)
+        self.model_box.bind("<<ComboboxSelected>>", self._model_picked)
+        self.engine_box = ttk.Combobox(top, textvariable=self.engine_var, state="readonly", width=21,
                                        values=[label for _k, label in ENGINE_NAMES])
         self.engine_box.pack(side="right")
         self.engine_box.bind("<<ComboboxSelected>>", self._engine_picked)
         ttk.Label(top, text="Read with").pack(side="right", padx=(0, px(6)))
+        self.status_var = tk.StringVar(value="Ready")
+        ttk.Label(top, textvariable=self.status_var, font=("TkDefaultFont", 11, "bold")).pack(side="left", padx=px(8))
         second = ttk.Frame(root, padding=(px(36), 0, px(14), px(6)))
         second.pack(fill="x")
+        self.update_btn = ttk.Button(second)  # shown when there is a newer version
         self.hint_var, self.privacy_var = tk.StringVar(), tk.StringVar()
-        ttk.Label(second, textvariable=self.hint_var, foreground=MUTED).pack(side="left")
+        self.hint = ttk.Label(second, textvariable=self.hint_var, foreground=ui.MUTED)
+        self.hint.pack(side="left")
         self.privacy = ttk.Label(second, textvariable=self.privacy_var)
         self.privacy.pack(side="right")
 
@@ -150,13 +161,13 @@ class App:
             ttk.Button(bar, text=text, command=command).pack(side="left", padx=(0, px(6)))
         self.drop = tk.Label(parent, text="Drop images, PDFs or folders here" if self.can_drop else
                              "Open or paste images and PDFs, or snip the screen", relief="groove", borderwidth=2,
-                             foreground=MUTED, background="#f4f5fb", pady=px(14))
+                             foreground=ui.MUTED, background=ui.DROP, pady=px(14))
         self.drop.pack(fill="x", pady=px(8))
         if self.can_drop:
             self.root.drop_target_register("DND_Files")
             self.root.dnd_bind("<<Drop>>", lambda e: self.add(self.root.tk.splitlist(e.data)))
-            self.root.dnd_bind("<<DropEnter>>", lambda e: (self.drop.configure(background="#dfe4ff"), e.action)[1])
-            self.root.dnd_bind("<<DropLeave>>", lambda e: (self.drop.configure(background="#f4f5fb"), e.action)[1])
+            self.root.dnd_bind("<<DropEnter>>", lambda e: (self.drop.configure(background=ui.DROP_OVER), e.action)[1])
+            self.root.dnd_bind("<<DropLeave>>", lambda e: (self.drop.configure(background=ui.DROP), e.action)[1])
 
         # Packed first so a small window shrinks the text, never the buttons.
         tools = ttk.Frame(parent)
@@ -166,9 +177,7 @@ class App:
         self.save_btn = ttk.Button(tools, text="Save as\u2026", command=self.save_shown)
         self.save_btn.pack(side="left", padx=px(6))
         self.again = ttk.Menubutton(tools, text="Read again with")
-        self.again_menu = tk.Menu(self.again, tearoff=False)
-        for key, label in ENGINE_NAMES:
-            self.again_menu.add_command(label=label, command=lambda k=key: self.read_again(k))
+        self.again_menu = tk.Menu(self.again, tearoff=False, postcommand=self._list_again)
         self.again.configure(menu=self.again_menu)
         self.again.pack(side="left")
         self.join_var = tk.BooleanVar(value=self.cfg["join_lines"])
@@ -197,7 +206,7 @@ class App:
         pane.add(left, weight=1)
         right = ttk.Frame(pane)
         self.meta_var = tk.StringVar()
-        meta = ttk.Label(right, textvariable=self.meta_var, foreground=MUTED, justify="left")
+        meta = ttk.Label(right, textvariable=self.meta_var, foreground=ui.MUTED, justify="left")
         meta.pack(side="bottom", fill="x", pady=(px(4), 0))
         meta.bind("<Configure>", lambda e: meta.configure(wraplength=max(px(200), e.width)))
         self.text = _text_box(right)
@@ -259,6 +268,7 @@ class App:
                         pystray.MenuItem("Show LocalOCR", lambda: put(("show",)), default=True),
                         pystray.MenuItem("Snip the screen", lambda: put(("snip",))),
                         pystray.MenuItem("Read the clipboard", lambda: put(("clip",))),
+                        pystray.MenuItem("Check for updates", lambda: put(("check updates",))),
                         pystray.MenuItem("Quit", lambda: put(("quit",)))))
                 self.tray.run_detached()
             except Exception:
@@ -292,6 +302,94 @@ class App:
             self.tray.stop()
         self.root.destroy()
 
+    # ------------------------------------------------------------------ updates
+    def _after_update(self):
+        """The first start after an update: say how it went."""
+        wanted, self.cfg["updating_to"] = self.cfg["updating_to"], ""
+        if not wanted:
+            return
+        config.save(self.cfg)
+        if update.parse(wanted) == update.parse(update.current_version()):
+            self.set_status("Updated to LocalOCR %s" % wanted)
+        else:
+            self.set_status("The update to %s didn't finish. Try again, or download it from the website."
+                            % wanted, "#c0392b")
+
+    def _daily_update_check(self):
+        if self.cfg["update_check"] and time.time() - self.cfg["last_update_check"] > 86400:
+            self.check_updates(False)
+
+    def check_updates(self, asked):
+        if asked:
+            self.settings.update_var.set("Checking\u2026")
+
+        def run():
+            try:
+                self.ui_q.put(("update", asked, update.check(), ""))
+            except update.UpdateError as exc:
+                log.info("update check: %s", exc)
+                self.ui_q.put(("update", asked, None, str(exc)))
+
+        threading.Thread(target=run, daemon=True, name="update-check").start()
+
+    def _update_checked(self, asked, info, error):
+        if info:
+            self.cfg["last_update_check"] = time.time()
+            config.save(self.cfg)
+        if error:
+            text = "Couldn't check: %s." % error
+        elif info["available"]:
+            text = "LocalOCR %s is available. You have %s." % (info["latest"], info["current"])
+            self.update_btn.configure(text="Update to %s\u2026" % info["latest"], state="normal",
+                                      command=lambda: self.offer_update(info))
+            self.update_btn.pack(side="left", padx=(0, px(10)), before=self.hint)
+        else:
+            text = "LocalOCR %s is the latest version." % info["current"]
+        if asked or info:
+            self.settings.update_var.set(text)
+        if asked:
+            self.set_status(text, "#c0392b" if error else "#3cb371")
+            if info and info["available"]:
+                self.offer_update(info)
+
+    def offer_update(self, info):
+        problem = update.blocked(info)
+        about = "LocalOCR %s is available. You have %s." % (info["latest"], info["current"])
+        if problem:
+            if messagebox.askyesno("Update LocalOCR", "%s\n\n%s\n\nOpen the download page?" % (about, problem),
+                                   parent=self.root):
+                webbrowser.open(info["page"])
+            return
+        notes = "\n".join([n for n in info["notes"].replace("**", "").splitlines() if n.strip()][:8])[:700]
+        busy = any(j.status in ("waiting", "reading") for j in self.jobs.values())
+        if not messagebox.askyesno("Update LocalOCR", "%s\n\n%s\n\nDownload it (%d MB) and restart now? Your settings, "
+                                   "history and models are kept.%s" % (
+                                       about, notes, round(info["asset"]["size"] / 1e6),
+                                       " What's being read now will stop." if busy else ""), parent=self.root):
+            return
+        if not self.settings.confirm_leave():
+            return
+        self.update_btn.configure(state="disabled")
+        self.cfg["updating_to"] = info["latest"]
+        config.save(self.cfg)
+        shown = [-1]
+
+        def progress(done, total):
+            percent = 100 * done // max(1, total)
+            if percent != shown[0]:
+                shown[0] = percent
+                self.ui_q.put(("status", "Downloading LocalOCR %s: %d%%" % (info["latest"], percent), "#8fa2ff"))
+
+        def run():
+            try:
+                update.apply(info, progress)
+                self.ui_q.put(("update ready",))
+            except Exception as exc:
+                log.exception("update")
+                self.ui_q.put(("update failed", str(exc)))
+
+        threading.Thread(target=run, daemon=True, name="update").start()
+
     # ------------------------------------------------------------------ status
     def set_status(self, text, colour="#3cb371"):
         self.status_var.set(text)
@@ -300,12 +398,18 @@ class App:
     def _refresh_engine(self):
         choice = choice_id(self.cfg)
         self.engine_var.set(dict(ENGINE_NAMES)[choice])
+        self.model_var.set(models.get(self.cfg["local_model"]).title)
+        self.settings.model_var.set(self.model_var.get())
+        if choice == "local":
+            self.model_box.pack(side="right", padx=(px(6), 0), before=self.engine_box)
+        else:
+            self.model_box.pack_forget()
         if pipeline.is_online(self.cfg):
             self.privacy_var.set("Images are sent to %s" % SENT_TO.get(choice, "your server"))
-            self.privacy.configure(foreground=AMBER)
+            self.privacy.configure(foreground=ui.AMBER)
         else:
             self.privacy_var.set("Images stay on this computer")
-            self.privacy.configure(foreground=GREEN)
+            self.privacy.configure(foreground=ui.GREEN)
 
     def _register_hotkeys(self):
         put = self.ui_q.put
@@ -353,6 +457,37 @@ class App:
             self._refresh_engine()  # stays on the current one until the check passes
             self.open_setup(choice)
 
+    # ------------------------------------------------------------------ models on this computer
+    def _list_models(self):
+        self.model_box.configure(values=[m.title for m in models.installed()] + [MORE_MODELS])
+
+    def _model_picked(self, _event):
+        title = self.model_var.get()
+        self.model_box.selection_clear()
+        if title == MORE_MODELS:
+            self._refresh_engine()
+            self.open_models()
+        else:
+            self.use_model(next(m.key for m in models.CATALOGUE if m.title == title))
+
+    def use_model(self, key):
+        self.apply_settings(dict(self.cfg, engine="local", local_model=key))
+        if self.models_window:
+            self.models_window.refresh()
+
+    def models_changed(self):
+        """One was downloaded or deleted."""
+        self._list_models()
+
+    def open_models(self):
+        if self.models_window:
+            self.models_window.show()
+        else:
+            self.models_window = ModelsWindow(self)
+
+    def work_area(self):
+        return monitors.active_work_area(self.root)
+
     def _with_engine(self, choice):
         cfg = dict(self.cfg)
         if choice in api.PROVIDERS:
@@ -371,12 +506,16 @@ class App:
 
     def _join_toggled(self):
         self.apply_settings(dict(self.cfg, join_lines=self.join_var.get()))
-        job = self.jobs.get(self.shown)
-        if job and any(page.layouts for page in job.pages):
+        shown = self.jobs.get(self.shown)
+        before = shown.text if shown else ""
+        for job in self.jobs.values():  # all of them: "Copy all" shouldn't mix the two
             for page in job.pages:
                 page.relayout(self.cfg["join_lines"])
             job.text = join_pages(job.pages)
-            self._show(job.id)
+        if shown:
+            self._show(shown.id)
+            if self.cfg["auto_copy"] and before and shown.text != before and output.get_clipboard() == before:
+                self._copy(shown.text)  # what was copied when it was read is now out of date
 
     # ------------------------------------------------------------------ getting things to read
     def snip_from_window(self):
@@ -445,7 +584,7 @@ class App:
             self.add([url if inputs.is_url(url) else "https://" + url])
 
     def add(self, items):
-        self.drop.configure(background="#f4f5fb")
+        self.drop.configure(background=ui.DROP)
         items = [i for i in items if i]
         if not items:
             return
@@ -455,7 +594,7 @@ class App:
                             "#e0a030")
         self._queue(sources, "files")
 
-    def _queue(self, sources, origin, window=None, cfg=None):
+    def _queue(self, sources, origin, window=None, cfg=None, suffix=""):
         if not sources:
             return
         cfg = dict(cfg or self.cfg)
@@ -467,8 +606,8 @@ class App:
             # Several at once would only overwrite each other on the clipboard.
             job = Job(source, cfg, origin, window, copy=len(sources) == 1)
             self.jobs[job.id] = job
-            self.tree.insert("", "end", iid=job.id, text=inputs.url_name(source.name) if source.kind == "url"
-                             else source.name, values=("waiting",))
+            name = inputs.url_name(source.name) if source.kind == "url" else source.name
+            self.tree.insert("", "end", iid=job.id, text=name + suffix, values=("waiting",))
             self.work_q.put(job)
         for old in [j for j in self.jobs.values() if j.finished][:max(0, len(self.jobs) - MAX_JOBS)]:
             self._forget(old)
@@ -481,16 +620,18 @@ class App:
     # ------------------------------------------------------------------ reading (background thread)
     def _warm_up(self):
         """Load the local model now, so the first snip doesn't wait for it."""
-        name = self.cfg["local_model"]
+        model = models.get(self.cfg["local_model"])
         try:
-            if name != "system":
-                if not local.is_downloaded(name):
-                    self.ui_q.put(("status", "Downloading the %s model\u2026" % name, "#e0a030"))
-                local.load(name)
+            if not model.installed:
+                self.ui_q.put(("status", "%s isn't downloaded; using Standard" % model.title, "#e0a030"))
+                local.load("standard")
+                return
+            if model.files:
+                local.load(model.key)
             self.ui_q.put(("status", "Ready", "#3cb371") if not getattr(self, "hotkey_problems", None) else ("none",))
         except Exception as exc:
-            log.exception("loading %s", name)
-            self.ui_q.put(("status", "Couldn't load the %s model: %s" % (name, str(exc)[:120]), "#c0392b"))
+            log.exception("loading %s", model.key)
+            self.ui_q.put(("status", "Couldn't load %s: %s" % (model.title, str(exc)[:120]), "#c0392b"))
 
     def _work(self):
         while True:
@@ -576,6 +717,21 @@ class App:
             self.add(event[1])
         elif kind == "quit":
             self.quit()
+        elif kind == "check updates":
+            self.show()
+            self.check_updates(True)
+        elif kind == "update":
+            self._update_checked(*event[1:])
+        elif kind == "update ready":
+            self.quit()
+        elif kind == "update failed":
+            self.cfg["updating_to"] = ""
+            config.save(self.cfg)
+            self.update_btn.configure(state="normal")
+            self.set_status("Update failed: %s" % event[1], "#c0392b")
+            if messagebox.askyesno("LocalOCR", "The update didn't work: %s\n\nOpen the download page?" % event[1],
+                                   parent=self.root):
+                webbrowser.open(update.PAGE)
         elif kind == "status":
             if not any(j.status == "reading" for j in self.jobs.values()):
                 self.set_status(event[1], event[2])
@@ -592,6 +748,7 @@ class App:
             self.set_status("Reading %s\u2026" % event[1].source.name[:60], "#8fa2ff")
         elif kind == "page":
             _kind, job, page, job.total = event
+            page.relayout(self.cfg["join_lines"])  # it may have been switched while this was being read
             job.pages.append(page)
             job.text = join_pages(job.pages)
             if job.total > 1:
@@ -712,14 +869,28 @@ class App:
         except OSError as exc:
             messagebox.showerror("LocalOCR", "Couldn't save: %s" % (exc.strerror or exc), parent=self.root)
 
-    def read_again(self, choice):
+    def _list_again(self):
+        menu = self.again_menu
+        menu.delete(0, "end")
+        for model in models.installed():
+            menu.add_command(label=model.title, command=lambda k=model.key: self.read_again("local", k))
+        menu.add_command(label="Compare models\u2026", command=self.open_models)
+        menu.add_separator()
+        for key, label in ENGINE_NAMES[1:]:
+            menu.add_command(label=label, command=lambda k=key: self.read_again(k))
+
+    def read_again(self, choice, model=None):
         job = self.jobs.get(self.shown)
         if not job:
             return
         if choice != "local" and choice not in self.cfg["verified"]:
             self.open_setup(choice)
             return
-        self._queue([job.source], "files", cfg=dict(self._with_engine(choice), pdf_text="ocr"))
+        cfg = dict(self._with_engine(choice), pdf_text="ocr")
+        if model:
+            cfg["local_model"] = model
+        self._queue([job.source], "files", cfg=cfg, suffix=" (%s)" % (
+            models.get(model).title if model else dict(ENGINE_NAMES)[choice]))
 
     def stop_all(self):
         for job in self.jobs.values():

@@ -3,7 +3,6 @@ import sys
 
 from ..result import Line
 
-NAME = {"darwin": "Apple Vision", "win32": "Windows OCR"}.get(sys.platform, "system OCR")
 
 
 class Unavailable(RuntimeError):

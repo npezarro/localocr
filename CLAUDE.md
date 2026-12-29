@@ -9,7 +9,13 @@ structure and conventions, not code.
 - `localocr/inputs.py` anything -> page images (lazy); `pipeline.py` page -> text (engine choice,
   fallback, parallel online pages); `output.py` clipboard / paste / files. `app.py`, `cli.py` and
   `watch.py` are front ends over those three.
-- `localocr/engines/`: `local.py` (PP-OCRv6 through RapidOCR), `system.py` (Apple Vision / Windows
+- `localocr/models.py`: catalogue of local models, download and removal; `models_ui.py` is its window
+  (compare on your own page). Files live on the `models-1` release: `scripts/publish_models.py`.
+- `localocr/joining.py`: which line breaks are only wrapping. One set of rules for OCR boxes, PDF text
+  and online engines; `tests/test_joining.py` lists the layouts it must get right.
+- `localocr/update.py`: in-app updates from GitHub releases; CI updates the packaged apps for real
+  against `scripts/fake_release.py`.
+- `localocr/engines/`: `local.py` (PP-OCR models through RapidOCR), `system.py` (Apple Vision / Windows
   OCR), `subscription.py` (claude / codex CLIs), `api.py`, `bands.py` (cuts very tall images),
   `prompts.py`.
 - `layout.py` turns boxes into reading order, columns, tables and paragraphs.
@@ -28,11 +34,14 @@ structure and conventions, not code.
 ## Rules
 - Local means local: nothing in the local path may open a connection. `tests/test_local.py` and the
   self-test block sockets to prove it. Keep `onnxruntime.disable_telemetry_events()`.
+- Only the Models window and `--get-model` download models. Never replace a file on the `models-1`
+  release: released apps check its hash.
 - Subscriptions must not bill an API key: `subscription.KEY_VARS` are removed from the CLI's
   environment.
 - `prompts.SYSTEM` goes on a Windows command line through a `.cmd`: one line, no quotes, `%`, `&`, `<`, `>`.
 - Tk only on the main thread. Everything else posts to `App.ui_q`.
 - Pixel sizes in the UI go through `ui.px()`.
+- No connection the user didn't ask for: the daily update check is off until they switch it on.
 - Never overwrite a user's file: results are saved as `<name>.ocr.txt`.
 - Version pins that look old are deliberate; see `requirements.txt`.
 - No secrets, no personal documents as test data: samples are drawn by the script.
