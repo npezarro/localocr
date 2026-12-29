@@ -209,7 +209,7 @@ _ASK = """File name: %s%s
 %s
 
 Answer in JSON:
-- summary: what a lawyer needs to know from this %s, in one to four short points; for each, the number of the sentence it comes from
+- summary: what a lawyer needs to know from this %s, in one to four short points; for each, the number of the sentence it comes from (not repeated in the text)
 - key_sentences: the numbers of the sentences that matter most: duties, deadlines, amounts, admissions, disputes, and what someone may do if another fails to act%s"""
 _ASK_FIRST = """
 - date: the date the document was written or signed, copied as it appears
@@ -223,9 +223,15 @@ def _size(text):
     return len(text) + 2 * sum(ord(c) > 0x2ff and not 0x2010 <= ord(c) <= 0x2030 for c in text)
 
 
+_REFERENCE = re.compile(r"[\s,]*\(?(?:\b(?:as stated in|as per|according to|per|see|from|in)\s+)?"
+                        r"(?:\b(?:sentences?|documents?)\b:?\s*)?\[\d{1,3}(?:\s*[-,\u2013]\s*\d{1,3})*\]"
+                        r"(?:[\s,]*(?:and\s+)?\[\d{1,3}(?:\s*[-,\u2013]\s*\d{1,3})*\])*\)?", re.I)
+
+
 def _whole_words(text, limit):
-    """The model is stopped at the limit wherever it is; don't show half a word."""
-    text = " ".join(text.split())
+    """Without the "per sentences [6] and [7]" some models add, which means nothing to the reader. And
+    the model is stopped at the limit wherever it is; don't show half a word."""
+    text = " ".join(_REFERENCE.sub("", text).split())
     return text if len(text) < limit - 1 or text[-1:] in ".!?" else text.rpartition(" ")[0].rstrip(",;:") + "\u2026"
 
 

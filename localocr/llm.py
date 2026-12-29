@@ -65,12 +65,12 @@ class Model:
 
 _HF = "https://huggingface.co/%s/resolve/%s/%s"
 CATALOGUE = [
-    Model("granite", "Granite 4.2 3B", "IBM", _HF % (
-        "ibm-granite/granite-4.2-3b-GGUF", "c40945d71cd90f249a56985e8155551a9188dc30", "granite-4.2-3b-Q4_K_M.gguf"),
-        2244011552, "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5"),
-    Model("qwen4", "Qwen3.5 4B", "Alibaba", _HF % (
+    Model("qwen4", "Qwen3.5 4B", "Best", _HF % (
         "unsloth/Qwen3.5-4B-GGUF", "e87f176479d0855a907a41277aca2f8ee7a09523", "Qwen3.5-4B-Q4_K_M.gguf"),
         2740937888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"),
+    Model("granite", "Granite 4.2 3B", "Faster", _HF % (
+        "ibm-granite/granite-4.2-3b-GGUF", "c40945d71cd90f249a56985e8155551a9188dc30", "granite-4.2-3b-Q4_K_M.gguf"),
+        2244011552, "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5"),
     Model("qwen2", "Qwen3.5 2B", "Alibaba", _HF % (
         "unsloth/Qwen3.5-2B-GGUF", "f6d5376be1edb4d416d56da11e5397a961aca8ae", "Qwen3.5-2B-Q4_K_M.gguf"),
         1280835840, "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"),

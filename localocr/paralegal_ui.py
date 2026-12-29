@@ -4,6 +4,7 @@ import os
 import queue
 import re
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -118,7 +119,7 @@ class ParalegalTab:
         return self.app.cfg["paralegal_model"]
 
     def _titles(self):
-        built_in = {m.key: "%s, %s" % (m.title, "ready" if llm.ready(m.key) else "%s download" % gigabytes(
+        built_in = {m.key: "%s (%s), %s" % (m.title, m.about.lower(), "ready" if llm.ready(m.key) else "%s download" % gigabytes(
             llm.to_download(m.key))) for m in llm.CATALOGUE} if llm.supported() else {}
         return dict(built_in, **{llm.OWN: OWN_TITLE})
 
@@ -264,7 +265,7 @@ class ParalegalTab:
         self._run(run)
 
     def _begin(self, what):
-        self.busy, self.cancel, self.done_folder = what, threading.Event(), ""
+        self.busy, self.cancel, self.done_folder, self.since = what, threading.Event(), "", 0
         self.bar.configure(value=0)
         self.refresh()
         self.app.root.after(100, self._poll)
@@ -330,13 +331,20 @@ class ParalegalTab:
         elif what in ("studying", "part"):
             if not item.doc.error and not item.doc.duplicate_of:
                 self._status(row, "studying" + (", part %d of %d" % (part + 1, parts) if parts > 1 else ""))
-            self.say("Studying %d of %d" % (n + 1, total))
+            self.say("Studying %d of %d%s" % (n + 1, total, self._left(n + part / max(1, parts), total)))
         elif what == "studied":
             doc = item.doc
             self._status(row, doc.error or ("same as %s" % doc.duplicate_of if doc.duplicate_of else doc.note or
                                             "%s: %s" % (doc.type, doc.title or "no text")), bool(doc.error))
         else:
             self.say({"overview": "Writing the overview\u2026", "writing": "Making the case folder\u2026"}[what])
+
+    def _left(self, done, total):
+        """", about 12 min left", from how long it took so far."""
+        if not self.since:
+            self.since = time.monotonic()
+        minutes = (time.monotonic() - self.since) / max(done, 0.01) * (total - done) / 60
+        return "" if done < 1 else ", about %d min left" % round(minutes) if minutes >= 1.5 else ", almost done"
 
     def _status(self, row, text, failed=False):
         if row and self.tree.exists(row):

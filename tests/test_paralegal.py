@@ -187,6 +187,15 @@ def test_type_the_document_states(text, kind):
     assert casefile.says_it_is(text) == kind
 
 
+@pytest.mark.parametrize("written, shown", [
+    ("It ends in 2029, as stated in sentence [4].", "It ends in 2029."),
+    ("He may deduct it within 72 hours, per sentences [6] and [11-12].", "He may deduct it within 72 hours."),
+    ("She paid. (Documents: [2], [3])", "She paid."), ("Section [a] of the lease [sic] in 2024.", "Section [a] of the lease [sic] in 2024."),
+    ("x" * 80 + " and half a wo", "x" * 80 + " and half a\u2026")])
+def test_points_are_tidied(written, shown):
+    assert casefile._whole_words(written, 95) == shown
+
+
 def test_words():
     assert paralegal.word_pattern(" , ") is None
     found = paralegal.word_pattern("Smith, late  fee, C++").findall("smith Smithson LATE\nfee C++ late fees")

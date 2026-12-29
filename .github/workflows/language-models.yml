@@ -7,7 +7,11 @@ on:
     inputs:
       models:
         description: "Keys from localocr/llm.py, as a JSON list"
-        default: '["granite", "qwen4", "qwen2"]'
+        default: '["qwen4", "granite", "qwen2"]'
+      long:
+        description: "Add a long document"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ jobs:
       matrix:
         model: ${{ fromJSON(inputs.models) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,7 +31,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt reportlab
-      - run: python scripts/sample_case.py pile
+      - run: python scripts/sample_case.py pile ${{ inputs.long && '/usr/share/common-licenses/GPL-3' || '' }}
       - run: python -m localocr --get-language-model ${{ matrix.model }}
       - name: Organize the case
         run: |

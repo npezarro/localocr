@@ -1,5 +1,6 @@
-"""A made-up case file to try the Paralegal on: python scripts/sample_case.py FOLDER
-Every person, company, place and event in it is invented. Needs reportlab."""
+"""A made-up case file to try the Paralegal on: python scripts/sample_case.py FOLDER [LONG.txt]
+LONG.txt is added as a long PDF, to see how that goes. Every person, company, place and event in it is invented. Needs reportlab."""
+import html
 import os
 import shutil
 import sys
@@ -37,8 +38,12 @@ def screenshot(name, lines, width=1000):
     image.save(name)
 
 
-def main(folder):
+def main(folder, long=None):
     os.makedirs(folder, exist_ok=True)
+    if long:
+        with open(long, encoding="utf-8") as f:
+            paragraphs = [" ".join(p.split()) for p in f.read().split("\n\n") if p.strip()]
+        pdf(os.path.join(folder, "scan_all.pdf"), html.escape(paragraphs[0]), map(html.escape, paragraphs[1:]))
     os.chdir(folder)
     pdf("doc1.pdf", "COMMERCIAL LEASE AGREEMENT", [
         "This Lease is made on February 1, 2024 between Harbourline Properties LLC (the Landlord) and Copper Kettle "
@@ -120,4 +125,4 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:])
