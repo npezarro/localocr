@@ -236,7 +236,9 @@ def _size(text):
 
 _REFERENCE = re.compile(r"[\s,\-\u2013]*\(?(?:\b(?:as stated in|as per|according to|per|see|from|in)\s+)?"
                         r"(?:\b(?:sentences?|documents?)\b:?\s*)?\[\d{1,3}(?:\s*[-,\u2013]\s*\d{1,3})*\]"
-                        r"(?:[\s,]*(?:and\s+)?\[\d{1,3}(?:\s*[-,\u2013]\s*\d{1,3})*\])*\)?", re.I)
+                        r"(?:[\s,]*(?:and\s+)?\[\d{1,3}(?:\s*[-,\u2013]\s*\d{1,3})*\])*\)?"
+                        r"|\s*\((?:see\s+|per\s+|from\s+)?sentences?\b:?\s*\d{1,3}(?:\s*(?:,|-|\u2013|and)\s*\d{1,3})*\)",
+                        re.I)
 
 
 def _whole_words(text, limit):
